@@ -105,6 +105,8 @@ class MonthlyReportBuilder
         ?string $userId = null,
         ?string $lateAfter = self::DEFAULT_LATE_AFTER,
         ?string $earlyOutBefore = self::DEFAULT_EARLY_OUT_BEFORE,
+        ?int $page = null,
+        int $perPage = 1,
     ): array {
         $start = $this->parseMonth($month);
         $end = $start->copy()->endOfMonth();
@@ -123,7 +125,25 @@ class MonthlyReportBuilder
             $targetEmployees = $allEmployees;
         }
 
-        $punchesByUserDate = $this->loadPunches($start, $end, $userId);
+        $totalEmployees = count($targetEmployees);
+        $pagination = null;
+        if ($page !== null) {
+            $perPage = max(1, $perPage);
+            $lastPage = max(1, (int) ceil($totalEmployees / $perPage));
+            $currentPage = max(1, min($page, $lastPage));
+            $offset = ($currentPage - 1) * $perPage;
+            $targetEmployees = array_slice($targetEmployees, $offset, $perPage, true);
+            $pagination = [
+                'total' => $totalEmployees,
+                'per_page' => $perPage,
+                'current_page' => $currentPage,
+                'last_page' => $lastPage,
+                'from' => $totalEmployees > 0 ? $offset + 1 : 0,
+                'to' => $totalEmployees > 0 ? $offset + count($targetEmployees) : 0,
+            ];
+        }
+
+        $punchesByUserDate = $this->loadPunches($start, $end, array_map('strval', array_keys($targetEmployees)));
 
         $employees = [];
         foreach ($targetEmployees as $empId => $empName) {
@@ -145,6 +165,7 @@ class MonthlyReportBuilder
             'late_after' => $lateAfterNorm,
             'early_out_before' => $earlyOutNorm,
             'employees' => $employees,
+            'pagination' => $pagination,
         ];
     }
 
@@ -162,21 +183,23 @@ class MonthlyReportBuilder
     }
 
     /**
+     * @param  list<string>  $userIds
      * @return array<string, array<string, list<string>>> user_id => [Y-m-d => ['09:12', '17:11', ...]]
      */
-    private function loadPunches(Carbon $start, Carbon $end, ?string $userId): array
+    private function loadPunches(Carbon $start, Carbon $end, array $userIds): array
     {
+        if ($userIds === []) {
+            return [];
+        }
+
         $query = DB::table('attendance_logs')
             ->select(['user_id', 'punch_time'])
             ->whereBetween('punch_time', [
                 $start->format('Y-m-d 00:00:00'),
                 $end->format('Y-m-d 23:59:59'),
             ])
+            ->whereIn('user_id', $userIds)
             ->orderBy('punch_time');
-
-        if ($userId !== null) {
-            $query->where('user_id', $userId);
-        }
 
         $grouped = [];
         foreach ($query->get() as $row) {

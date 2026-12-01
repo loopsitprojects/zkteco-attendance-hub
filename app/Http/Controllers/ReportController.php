@@ -14,7 +14,13 @@ class ReportController extends Controller
         $monthOptions = $builder->monthOptions();
 
         [$month, $userId, $lateAfter, $earlyOutBefore] = $this->filters($request, $monthOptions);
-        $report = $builder->build($month, $userId, $lateAfter, $earlyOutBefore);
+        $perPage = (int) $request->query('per_page', 1);
+        if (! in_array($perPage, [1, 5, 10, 25], true)) {
+            $perPage = 1;
+        }
+        $page = max(1, (int) $request->query('page', 1));
+
+        $report = $builder->build($month, $userId, $lateAfter, $earlyOutBefore, $page, $perPage);
 
         return view('reports.index', [
             'employeeOptions' => $employeeOptions,
@@ -23,6 +29,7 @@ class ReportController extends Controller
             'selectedUserId' => $userId ?? '',
             'lateAfter' => $report['late_after'] ?? '',
             'earlyOutBefore' => $report['early_out_before'] ?? '',
+            'perPage' => $perPage,
             'report' => $report,
         ]);
     }

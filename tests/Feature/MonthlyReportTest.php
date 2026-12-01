@@ -108,13 +108,25 @@ class MonthlyReportTest extends TestCase
         $res->assertDontSee('<th>Shift</th>', false);
         $res->assertDontSee('sheet-tabs');
 
-        // Selecting all employees renders each employee's sheet via the single dropdown filter
-        $allRes = $this->actingAs($viewer)->get('/reports?month=2026-10');
+        // Default pagination shows 1 employee per page and moves to page 2 cleanly
+        $page1 = $this->actingAs($viewer)->get('/reports?month=2026-10');
+        $page1->assertOk();
+        $page1->assertSee('Kavindi Witharana');
+        $page1->assertDontSee('id="sheet-000208"', false);
+        $page1->assertSee('Showing 1 of 2 employees');
+        $page1->assertDontSee('sheet-tabs');
+
+        $page2 = $this->actingAs($viewer)->get('/reports?month=2026-10&page=2');
+        $page2->assertOk();
+        $page2->assertSee('Micaiah Fernando');
+        $page2->assertDontSee('id="sheet-000207"', false);
+        $page2->assertSee('Showing 2 of 2 employees');
+
+        // Selecting a larger page size renders multiple employees together
+        $allRes = $this->actingAs($viewer)->get('/reports?month=2026-10&per_page=5');
         $allRes->assertOk();
-        $allRes->assertSee('Kavindi Witharana');
-        $allRes->assertSee('Micaiah Fernando');
-        $allRes->assertDontSee('sheet-tabs');
-        $allRes->assertDontSee('is-hidden');
+        $allRes->assertSee('id="sheet-000207"', false);
+        $allRes->assertSee('id="sheet-000208"', false);
 
         // Clearing early_out_before counts arrival lateness only
         $arrivalOnly = app(MonthlyReportBuilder::class)->build('2026-10', '000207', '09:30', '');

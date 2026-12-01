@@ -39,6 +39,15 @@
             <input type="time" name="early_out_before" value="{{ $earlyOutBefore }}" class="input" title="Leave blank to count arrival lateness only">
         </label>
 
+        <label class="toolbar-field">
+            <span>Per page</span>
+            <select name="per_page" id="reportPerPage" class="select" onchange="this.form.submit()">
+                @foreach ([1, 5, 10, 25] as $size)
+                    <option value="{{ $size }}" @selected($perPage === $size)>{{ $size }} {{ $size === 1 ? 'employee' : 'employees' }}</option>
+                @endforeach
+            </select>
+        </label>
+
         <button type="submit" class="btn btn-primary">Apply</button>
 
         <span class="spacer"></span>
@@ -51,6 +60,21 @@
 
         <button type="button" class="btn btn-ghost" onclick="window.print()">Print</button>
     </form>
+
+    @php
+        $pg = $report['pagination'] ?? null;
+        $pageUrl = fn (int $p) => route('reports', [
+            'month' => $selectedMonth,
+            'user_id' => $selectedUserId,
+            'late_after' => $lateAfter,
+            'early_out_before' => $earlyOutBefore,
+            'per_page' => $perPage,
+            'filtered' => 1,
+            'page' => $p,
+        ]);
+    @endphp
+
+    @include('reports._pagination', ['pg' => $pg, 'pageUrl' => $pageUrl, 'class' => 'report-pagination'])
 </div>
 
 @if (count($report['employees']) === 0)
@@ -128,6 +152,12 @@
             </div>
         </div>
     @endforeach
+
+    @if ($pg && $pg['last_page'] > 1)
+        <div class="card no-print">
+            @include('reports._pagination', ['pg' => $pg, 'pageUrl' => $pageUrl])
+        </div>
+    @endif
 @endif
 @endsection
 
