@@ -37,7 +37,7 @@
                             <tr><th>Server mode</th><td>ADMS</td></tr>
                             <tr><th>Enable domain name</th><td>{{ filter_var(request()->getHost(), FILTER_VALIDATE_IP) ? 'Off' : 'On' }}</td></tr>
                             <tr><th>Server address</th><td><code>{{ request()->getHost() }}</code></td></tr>
-                            <tr><th>Server port</th><td><code>{{ request()->getPort() }}</code></td></tr>
+                            <tr><th>Server port</th><td><code>80</code> <span class="text-muted">(plain HTTP; use 443 only if the terminal has an HTTPS option)</span></td></tr>
                             <tr><th>Proxy</th><td>Off</td></tr>
                         </table>
                         <div class="help" style="margin-top: 6px;">The address shown is the one you opened this page with. Use the server's public domain or IP, not 127.0.0.1 or localhost. Many terminals only support plain HTTP (port 80) for this.</div>

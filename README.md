@@ -64,8 +64,9 @@ cPanel shared hosting suits **push mode**. Direct mode won't work there: the ser
    **Or, in a sub-folder of an existing site** (for example `https://uat.example.com/attendance` with the code in `~/uat.example.com/attendance`): leave the document root alone. The project's own [`.htaccess`](.htaccess) and [`index.php`](index.php) serve only files from `public/` and pass everything else to Laravel. That covers `.env`, the code and the logs, so they can't be downloaded. This works on Apache and LiteSpeed. Set `APP_URL=https://uat.example.com/attendance` and `SESSION_PATH=/attendance`. For push mode, add this at the very top of the **site's** `.htaccess` (`~/uat.example.com/.htaccess`), because the terminal always calls `/iclock/` at the domain root:
    ```apache
    RewriteEngine On
-   RewriteRule ^iclock/ attendance/index.php [L,QSA]
+   RewriteRule ^iclock/ attendance/public/index.php [L,QSA]
    ```
+   The folder name can be anything (for example `atthub`); the project's `.htaccess` doesn't need changing. Only one copy of the app per domain can receive `/iclock/`, so point this line at the folder the terminal should send to.
 5. **Settings file:** in **File Manager** (or over SSH), create `repositories/attendance-hub/.env` from `.env.example` and set:
    - `APP_ENV=production`, `APP_DEBUG=false`, `APP_URL=https://your-domain`
    - `DB_CONNECTION=mysql` plus the database name, user and password from step 2

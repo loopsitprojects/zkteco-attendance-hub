@@ -1,23 +1,18 @@
-# Used when this project sits inside a sub-folder of a website (e.g. /attendance).
-# Compatible with both Apache and LiteSpeed Web Server.
+# Used when this project sits inside a sub-folder of a website (e.g. /atthub or /attendance).
+# Works in any folder name, on Apache and LiteSpeed. Only files inside public/ are ever served.
 Options -Indexes
 DirectoryIndex public/index.php index.php
 
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteBase /attendance/
 
-    # Allow direct access if already pointing to public/
-    RewriteCond %{REQUEST_URI} ^/attendance/public/
-    RewriteRule ^ - [L]
+    # Second pass (inside public/): serve real files (CSS, JS, images), send the rest to Laravel
+    RewriteCond %{REQUEST_FILENAME} -f
+    RewriteRule ^public/ - [L]
+    RewriteRule ^public/ public/index.php [L,QSA]
 
-    # Serve static assets directly from public/ if they exist
-    RewriteCond %{DOCUMENT_ROOT}/attendance/public/$1 -f [OR]
-    RewriteCond %{DOCUMENT_ROOT}/public_html/attendance/public/$1 -f
-    RewriteRule ^(.*)$ public/$1 [L]
-
-    # Send all other requests to public/index.php
-    RewriteRule ^(.*)$ public/index.php [L,QSA]
+    # First pass: look for everything inside public/
+    RewriteRule ^(.*)$ public/$1 [L,QSA]
 </IfModule>
 
 # Protect sensitive files and directories
