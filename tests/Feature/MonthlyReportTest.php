@@ -106,6 +106,15 @@ class MonthlyReportTest extends TestCase
         $res->assertDontSee('Leave Type');
         $res->assertDontSee('Leave Amount');
         $res->assertDontSee('<th>Shift</th>', false);
+        $res->assertDontSee('sheet-tabs');
+
+        // Selecting all employees renders each employee's sheet via the single dropdown filter
+        $allRes = $this->actingAs($viewer)->get('/reports?month=2026-10');
+        $allRes->assertOk();
+        $allRes->assertSee('Kavindi Witharana');
+        $allRes->assertSee('Micaiah Fernando');
+        $allRes->assertDontSee('sheet-tabs');
+        $allRes->assertDontSee('is-hidden');
 
         // Clearing early_out_before counts arrival lateness only
         $arrivalOnly = app(MonthlyReportBuilder::class)->build('2026-10', '000207', '09:30', '');

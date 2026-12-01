@@ -58,27 +58,8 @@
         <div class="empty">No employees found yet. Sync users from the terminal or receive punches first.</div>
     </div>
 @else
-    @if (count($report['employees']) > 1)
-        <div class="sheet-tabs no-print" role="tablist" aria-label="Employee sheets">
-            @foreach ($report['employees'] as $idx => $emp)
-                <button type="button"
-                        class="sheet-tab {{ $idx === 0 ? 'active' : '' }}"
-                        data-sheet-target="sheet-{{ $emp['user_id'] }}"
-                        onclick="selectReportSheet(this)">
-                    {{ $emp['name'] }} <span class="muted-num">#{{ $emp['user_id'] }}</span>
-                </button>
-            @endforeach
-            <button type="button"
-                    class="sheet-tab sheet-tab-all"
-                    data-sheet-target="ALL"
-                    onclick="selectReportSheet(this)">
-                Show all ({{ count($report['employees']) }})
-            </button>
-        </div>
-    @endif
-
-    @foreach ($report['employees'] as $idx => $emp)
-        <div class="card report-sheet {{ count($report['employees']) > 1 && $idx > 0 ? 'is-hidden' : '' }}" id="sheet-{{ $emp['user_id'] }}">
+    @foreach ($report['employees'] as $emp)
+        <div class="card report-sheet" id="sheet-{{ $emp['user_id'] }}">
             <div class="report-head">
                 <h2>Summarized Attendance Report For the period {{ $report['period_label'] }}</h2>
             </div>
@@ -153,18 +134,16 @@
 @push('scripts')
 <script>
     document.addEventListener('DOMContentLoaded', () => {
+        const form = document.getElementById('reportFilterForm');
+        const submitForm = () => form.submit();
+
         if (window.jQuery && jQuery.fn.select2) {
-            jQuery('#reportMonth').select2({ width: '210px', dropdownAutoWidth: true });
-            jQuery('#reportEmployee').select2({ width: '250px', dropdownAutoWidth: true });
+            jQuery('#reportMonth').select2({ width: '210px', dropdownAutoWidth: true }).on('change', submitForm);
+            jQuery('#reportEmployee').select2({ width: '260px', dropdownAutoWidth: true }).on('change', submitForm);
+        } else {
+            document.getElementById('reportMonth').addEventListener('change', submitForm);
+            document.getElementById('reportEmployee').addEventListener('change', submitForm);
         }
     });
-
-    function selectReportSheet(btn) {
-        const target = btn.getAttribute('data-sheet-target');
-        document.querySelectorAll('.sheet-tab').forEach(b => b.classList.toggle('active', b === btn));
-        document.querySelectorAll('.report-sheet').forEach(sheet => {
-            sheet.classList.toggle('is-hidden', target !== 'ALL' && sheet.id !== target);
-        });
-    }
 </script>
 @endpush

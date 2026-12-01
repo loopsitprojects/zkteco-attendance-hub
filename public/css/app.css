@@ -279,15 +279,6 @@ td .password-wrap { width: auto; }
 /* ---------- Monthly Report ---------- */
 .report-toolbar { align-items: flex-end; }
 .toolbar-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
-.sheet-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
-.sheet-tab {
-    padding: 7px 14px; border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius-sm);
-    font: 600 13px var(--font); color: var(--text-muted); cursor: pointer;
-}
-.sheet-tab:hover { border-color: var(--border-strong); color: var(--text); }
-.sheet-tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
-.sheet-tab.active .muted-num { color: rgba(255, 255, 255, .85); }
-.report-sheet.is-hidden { display: none; }
 .report-head { padding: 18px 20px 12px; border-bottom: 1px solid var(--border); }
 .report-head h2 { font-size: 16px; }
 .report-emp-banner {
@@ -313,5 +304,4 @@ td .password-wrap { width: auto; }
     .shell { display: block; }
     .content { padding: 0; gap: 16px; }
     .report-sheet { break-inside: avoid; page-break-after: always; box-shadow: none; border: 1px solid #ccc; }
-    .report-sheet.is-hidden { display: none !important; }
 }
