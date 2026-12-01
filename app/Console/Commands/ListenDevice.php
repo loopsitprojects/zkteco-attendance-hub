@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Services\AttendanceStore;
 use App\Services\Terminal;
+use App\Services\WebhookDispatcher;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Throwable;
@@ -18,8 +19,13 @@ class ListenDevice extends Command
 
     protected $description = 'Capture fingerprint punches from the terminal in real time';
 
-    public function handle(Terminal $terminal, AttendanceStore $store): int
+    private WebhookDispatcher $webhooks;
+
+    private ?string $deviceSerial = null;
+
+    public function handle(Terminal $terminal, AttendanceStore $store, WebhookDispatcher $webhooks): int
     {
+        $this->webhooks = $webhooks;
         while (true) {
             // In push mode the terminal sends punches to the website itself; wait in case the mode changes back.
             if ($terminal->isPush()) {
@@ -59,11 +65,15 @@ class ListenDevice extends Command
 
     private function listen($zk, AttendanceStore $store): void
     {
-        $this->info('Connected via '.strtoupper($zk->protocol).': '.$zk->deviceName().' (S/N '.$zk->serialNumber().')');
+        $this->deviceSerial = $zk->serialNumber() ?: null;
+        $this->info('Connected via '.strtoupper($zk->protocol).': '.$zk->deviceName().' (S/N '.$this->deviceSerial.')');
 
         $users = $zk->getUser();
         if ($zk->transferComplete && count($users) > 0) {
-            DB::transaction(fn () => $store->saveEmployees($users));
+            $changed = DB::transaction(fn () => $store->saveEmployees($users));
+            if ($changed !== []) {
+                $this->webhooks->dispatch('employee.updated', array_map(fn ($r) => $r + ['device_serial' => $this->deviceSerial], $changed));
+            }
         } else {
             $this->warn('Employee download incomplete; using the names already saved.');
         }
@@ -180,8 +190,25 @@ class ListenDevice extends Command
         $method = AttendanceStore::verifyLabel($status);
 
         try {
+            $isNew = ! DB::table('attendance_logs')
+                ->where('user_id', $userId)
+                ->where('punch_time', $time)
+                ->exists();
             $state = $store->liveState($userId, $time, $punch);
             $store->savePunch($userId, $name, $state, $method, $status, $punch, $time, 'live');
+            if ($isNew) {
+                $this->webhooks->dispatch('punch.received', [[
+                    'user_id' => $userId,
+                    'employee_name' => $name,
+                    'punch_state' => $state,
+                    'verify_type' => $method,
+                    'raw_status' => $status,
+                    'raw_punch' => $punch,
+                    'punch_time' => $time,
+                    'source' => 'live',
+                    'device_serial' => $this->deviceSerial,
+                ]]);
+            }
         } catch (Throwable $e) {
             $this->error("Could not save the punch for {$userId}: ".$e->getMessage().' (Sync will pick it up.)');
             DB::reconnect();

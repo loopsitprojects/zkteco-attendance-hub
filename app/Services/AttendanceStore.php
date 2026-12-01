@@ -75,24 +75,37 @@ class AttendanceStore
      * Stores the terminal's complete user list. Pass only a complete download: anyone
      * missing from it is marked as no longer on the device. Their saved name is kept so
      * their old punches stay labelled. Passwords are deliberately not stored.
+     *
+     * @return list<array<string, mixed>> New or changed employee records
      */
-    public function saveEmployees(array $users): void
+    public function saveEmployees(array $users): array
     {
+        $before = DB::table('employees')->get(['user_id', 'name', 'role', 'card', 'group_name'])->keyBy('user_id');
+
         DB::table('employees')->update(['on_device' => false]);
 
         $now = now()->format('Y-m-d H:i:s');
         $rows = [];
+        $changed = [];
         foreach ($users as $uid => $u) {
-            $rows[] = [
-                (string) $u[0],
-                (int) $uid,
-                trim(mb_scrub((string) $u[1], 'UTF-8')),
-                (int) $u[4],
-                (string) $u[2],
-                (string) ($u[6] ?? ''),
-                1,
-                $now,
-            ];
+            $userId = (string) $u[0];
+            $name = trim(mb_scrub((string) $u[1], 'UTF-8'));
+            $role = (int) $u[4];
+            $card = (string) $u[2];
+            $group = (string) ($u[6] ?? '');
+            $rows[] = [$userId, (int) $uid, $name, $role, $card, $group, 1, $now];
+
+            $prev = $before->get($userId);
+            $effectiveName = $name !== '' ? $name : ($prev->name ?? '');
+            if (! $prev || $prev->name !== $effectiveName || (int) $prev->role !== $role || (string) $prev->card !== $card || (string) $prev->group_name !== $group) {
+                $changed[] = [
+                    'user_id' => $userId,
+                    'employee_name' => $effectiveName,
+                    'role' => $role,
+                    'card' => $card,
+                    'group_name' => $group,
+                ];
+            }
         }
 
         $this->bulkUpsert('employees',
@@ -102,6 +115,8 @@ class AttendanceStore
              name = COALESCE(NULLIF(VALUES(name), ''), employees.name),
              role = VALUES(role), card = VALUES(card), group_name = VALUES(group_name),
              on_device = 1, updated_at = VALUES(updated_at)");
+
+        return $changed;
     }
 
     public function employeeNames(): array
@@ -117,9 +132,13 @@ class AttendanceStore
     /**
      * Saves downloaded logs, pairing each person's punches per day into Check In / Check Out
      * when the terminal doesn't record a state. Returns the saved rows. Caller owns the transaction.
+     *
+     * @param  list<array<string, mixed>>|null  $inserted  Populated with genuinely new records only
      */
-    public function saveLogs(array $logs, array $names): array
+    public function saveLogs(array $logs, array $names, ?array &$inserted = null): array
     {
+        $existing = $this->existingPunchKeys(array_map(fn ($l) => (string) $l[3], $logs));
+
         $byUserDate = [];
         foreach ($logs as $l) {
             $byUserDate[(string) $l[1]][substr($l[3], 0, 10)][] = $l;
@@ -128,6 +147,7 @@ class AttendanceStore
         $now = now()->format('Y-m-d H:i:s');
         $rows = [];
         $saved = [];
+        $inserted = [];
         foreach ($byUserDate as $userId => $dates) {
             $userId = (string) $userId;
             $name = $names[$userId] ?? null;
@@ -143,6 +163,19 @@ class AttendanceStore
                     $method = self::verifyLabel($p[2]);
                     $rows[] = [$userId, $name, $state, $method, (int) $p[2], $rawPunch, $p[3], 'device', $now];
                     $saved[] = ['user_id' => $userId, 'name' => $name, 'state' => $state, 'method' => $method, 'time' => $p[3]];
+
+                    if (! isset($existing[$userId.'|'.$p[3]])) {
+                        $inserted[] = [
+                            'user_id' => $userId,
+                            'employee_name' => $name,
+                            'punch_state' => $state,
+                            'verify_type' => $method,
+                            'raw_status' => (int) $p[2],
+                            'raw_punch' => $rawPunch,
+                            'punch_time' => $p[3],
+                            'source' => 'device',
+                        ];
+                    }
                 }
             }
         }
@@ -191,19 +224,29 @@ class AttendanceStore
      * Saves punches the terminal pushed: [user id, time, raw state, verify code].
      * Each affected person-day is then re-labelled, so punches arriving late or out
      * of order still get the right Check In / Check Out. Returns how many were saved.
+     *
+     * @param  list<array<string, mixed>>|null  $inserted  Populated with genuinely new records only
      */
-    public function savePushedPunches(array $punches): int
+    public function savePushedPunches(array $punches, ?array &$inserted = null): int
     {
         if (! $punches) {
+            $inserted = [];
+
             return 0;
         }
+        $existing = $this->existingPunchKeys(array_map(fn ($p) => (string) $p[1], $punches));
+
         $names = $this->employeeNames();
         $now = now()->format('Y-m-d H:i:s');
         $rows = [];
         $days = [];
+        $newTimesByUser = [];
         foreach ($punches as [$userId, $time, $state, $verify]) {
             $rows[] = [$userId, $names[$userId] ?? null, 'CHECK IN', self::PUSH_VERIFY_LABELS[$verify] ?? 'Unknown', $verify, $state, $time, 'push', $now];
             $days[$userId][substr($time, 0, 10)] = true;
+            if (! isset($existing[$userId.'|'.$time])) {
+                $newTimesByUser[$userId][$time] = true;
+            }
         }
 
         DB::transaction(function () use ($rows, $days) {
@@ -216,7 +259,52 @@ class AttendanceStore
             $this->relabelDays($days);
         });
 
+        $inserted = [];
+        if ($newTimesByUser !== []) {
+            $allNewTimes = array_keys(array_merge(...array_values($newTimesByUser)));
+            $savedNew = DB::table('attendance_logs')
+                ->whereIn('punch_time', $allNewTimes)
+                ->orderBy('punch_time')
+                ->get(['user_id', 'employee_name', 'punch_state', 'verify_type', 'raw_status', 'raw_punch', 'punch_time', 'source']);
+            foreach ($savedNew as $r) {
+                if (isset($newTimesByUser[$r->user_id][$r->punch_time])) {
+                    $inserted[] = [
+                        'user_id' => (string) $r->user_id,
+                        'employee_name' => $r->employee_name,
+                        'punch_state' => (string) $r->punch_state,
+                        'verify_type' => (string) $r->verify_type,
+                        'raw_status' => $r->raw_status !== null ? (int) $r->raw_status : null,
+                        'raw_punch' => $r->raw_punch !== null ? (int) $r->raw_punch : null,
+                        'punch_time' => (string) $r->punch_time,
+                        'source' => (string) $r->source,
+                    ];
+                }
+            }
+        }
+
         return count($rows);
+    }
+
+    /**
+     * Returns a lookup map of "user_id|punch_time" for punches already stored in the database.
+     *
+     * @param  list<string>  $times
+     * @return array<string, true>
+     */
+    public function existingPunchKeys(array $times): array
+    {
+        if ($times === []) {
+            return [];
+        }
+
+        $existing = [];
+        foreach (array_chunk(array_values(array_unique($times)), 500) as $chunk) {
+            foreach (DB::table('attendance_logs')->whereIn('punch_time', $chunk)->get(['user_id', 'punch_time']) as $row) {
+                $existing[$row->user_id.'|'.$row->punch_time] = true;
+            }
+        }
+
+        return $existing;
     }
 
     /** First punch of each listed person-day is a Check In, the rest are Check Outs. */
@@ -237,17 +325,37 @@ class AttendanceStore
         }
     }
 
-    /** Adds or updates one person the terminal reported, without touching anyone else. */
-    public function saveEmployee(string $userId, ?string $name, int $role, ?string $card, ?string $group): void
+    /**
+     * Adds or updates one person the terminal reported, without touching anyone else.
+     *
+     * @return array<string, mixed>|null Record if inserted or changed, null when unchanged
+     */
+    public function saveEmployee(string $userId, ?string $name, int $role, ?string $card, ?string $group): ?array
     {
+        $cleanName = trim(mb_scrub((string) $name, 'UTF-8'));
+        $prev = DB::table('employees')->where('user_id', $userId)->first(['name', 'role', 'card', 'group_name']);
+        $effectiveName = $cleanName !== '' ? $cleanName : ($prev->name ?? '');
+
         $this->bulkUpsert('employees',
             ['user_id', 'name', 'role', 'card', 'group_name', 'on_device', 'updated_at'],
-            [[$userId, trim(mb_scrub((string) $name, 'UTF-8')), $role, (string) $card, (string) $group, 1, now()->format('Y-m-d H:i:s')]],
+            [[$userId, $cleanName, $role, (string) $card, (string) $group, 1, now()->format('Y-m-d H:i:s')]],
             "name = COALESCE(NULLIF(VALUES(name), ''), employees.name),
              role = VALUES(role), card = VALUES(card), group_name = VALUES(group_name),
              on_device = 1, updated_at = VALUES(updated_at)");
         DB::table('attendance_logs')->where('user_id', $userId)->whereNull('employee_name')
             ->update(['employee_name' => DB::raw('(SELECT name FROM employees WHERE employees.user_id = attendance_logs.user_id)')]);
+
+        if ($prev && $prev->name === $effectiveName && (int) $prev->role === $role && (string) $prev->card === (string) $card && (string) $prev->group_name === (string) $group) {
+            return null;
+        }
+
+        return [
+            'user_id' => $userId,
+            'employee_name' => $effectiveName,
+            'role' => $role,
+            'card' => (string) $card,
+            'group_name' => (string) $group,
+        ];
     }
 
     private const LOG_UPDATES ="employee_name = COALESCE(VALUES(employee_name), attendance_logs.employee_name),

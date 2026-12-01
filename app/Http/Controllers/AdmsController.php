@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Services\AttendanceStore;
 use App\Services\Terminal;
+use App\Services\WebhookDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -15,7 +16,11 @@ use Illuminate\Support\Facades\Log;
  */
 class AdmsController extends Controller
 {
-    public function __construct(private Terminal $terminal, private AttendanceStore $store) {}
+    public function __construct(
+        private Terminal $terminal,
+        private AttendanceStore $store,
+        private WebhookDispatcher $webhooks,
+    ) {}
 
     /** Handshake: the terminal asks how to upload. */
     public function handshake(Request $request)
@@ -57,13 +62,21 @@ class AdmsController extends Controller
                 }
                 $punches[] = [$userId, $time, (int) ($f[2] ?? 255), (int) ($f[3] ?? 1)];
             }
-            $saved = $this->store->savePushedPunches($punches);
+            $inserted = [];
+            $saved = $this->store->savePushedPunches($punches, $inserted);
+            if ($inserted !== []) {
+                $this->webhooks->dispatchAfterResponse(
+                    'punch.received',
+                    array_map(fn ($r) => $r + ['device_serial' => $sn], $inserted)
+                );
+            }
 
             return $this->text("OK: {$saved}");
         }
 
         if (in_array($table, ['OPERLOG', 'USERINFO'], true)) {
             $count = 0;
+            $changed = [];
             foreach ($lines as $line) {
                 // "USER PIN=5501<TAB>Name=Sakina<TAB>Pri=0<TAB>Card=..." (USERINFO has no "USER " prefix)
                 if ($table === 'OPERLOG' && ! str_starts_with($line, 'USER ')) {
@@ -74,14 +87,20 @@ class AdmsController extends Controller
                     continue;
                 }
                 $card = trim($user['Card'] ?? '', '[] ');
-                $this->store->saveEmployee(
+                $emp = $this->store->saveEmployee(
                     $user['PIN'],
                     $user['Name'] ?? null,
                     (int) ($user['Pri'] ?? 0),
                     $card === '' || trim($card, '0') === '' ? '0' : $card,
                     $user['Grp'] ?? null,
                 );
+                if ($emp !== null) {
+                    $changed[] = $emp + ['device_serial' => $sn];
+                }
                 $count++;
+            }
+            if ($changed !== []) {
+                $this->webhooks->dispatchAfterResponse('employee.updated', $changed);
             }
 
             return $this->text('OK: '.max($count, count($lines)));

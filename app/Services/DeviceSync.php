@@ -11,7 +11,11 @@ use Illuminate\Support\Facades\DB;
  */
 class DeviceSync
 {
-    public function __construct(private Terminal $terminal, private AttendanceStore $store) {}
+    public function __construct(
+        private Terminal $terminal,
+        private AttendanceStore $store,
+        private WebhookDispatcher $webhooks,
+    ) {}
 
     /** @return array{ok: bool, error?: string, employees?: int, logs?: int} */
     public function run(): array
@@ -45,11 +49,27 @@ class DeviceSync
         $this->store->saveDeviceState(['last_sync' => now()->format('Y-m-d H:i:s')]);
         Terminal::close($zk);
 
-        DB::transaction(function () use ($users, $logs) {
-            $this->store->saveEmployees($users);
-            $this->store->saveLogs($logs, $this->store->employeeNames());
+        $changedEmployees = [];
+        $insertedLogs = [];
+        DB::transaction(function () use ($users, $logs, &$changedEmployees, &$insertedLogs) {
+            $changedEmployees = $this->store->saveEmployees($users);
+            $this->store->saveLogs($logs, $this->store->employeeNames(), $insertedLogs);
         });
         Cache::forget('device-status');
+
+        $serial = $this->store->deviceState()['serialNumber'] ?? null;
+        if ($changedEmployees !== []) {
+            $this->webhooks->dispatchAfterResponse(
+                'employee.updated',
+                array_map(fn ($r) => $r + ['device_serial' => $serial], $changedEmployees)
+            );
+        }
+        if ($insertedLogs !== []) {
+            $this->webhooks->dispatchAfterResponse(
+                'attendance.synced',
+                array_map(fn ($r) => $r + ['device_serial' => $serial], $insertedLogs)
+            );
+        }
 
         return ['ok' => true, 'employees' => count($users), 'logs' => count($logs)];
     }
