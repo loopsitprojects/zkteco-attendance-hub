@@ -2,26 +2,15 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\MonthlyReportBuilder;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AttendanceController extends Controller
 {
-    public function index()
+    public function index(MonthlyReportBuilder $reports)
     {
-        // Filter choices, including people who have punches but are no longer on the terminal
-        $employeeOptions = [];
-        foreach (DB::table('employees')->where('on_device', true)->get(['user_id', 'name']) as $r) {
-            $employeeOptions[(string) $r->user_id] = $r->name ?: 'No name on device';
-        }
-        $withPunches = DB::table('attendance_logs as a')
-            ->leftJoin('employees as e', 'e.user_id', '=', 'a.user_id')
-            ->selectRaw("a.user_id, MAX(COALESCE(NULLIF(e.name, ''), a.employee_name)) AS name")
-            ->groupBy('a.user_id')->get();
-        foreach ($withPunches as $r) {
-            $employeeOptions[(string) $r->user_id] ??= $r->name ?: 'No name on device';
-        }
-        uasort($employeeOptions, 'strcasecmp');
+        $employeeOptions = $reports->employeeOptions();
 
         $months = DB::table('attendance_logs')
             ->selectRaw("DATE_FORMAT(punch_time, '%Y-%m') AS month, COUNT(*) AS total")

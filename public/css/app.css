@@ -275,3 +275,43 @@ td .password-wrap { width: auto; }
 }
 .password-toggle:hover { color: var(--text); background: var(--surface-2); }
 .password-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+/* ---------- Monthly Report ---------- */
+.report-toolbar { align-items: flex-end; }
+.toolbar-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+.sheet-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+.sheet-tab {
+    padding: 7px 14px; border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius-sm);
+    font: 600 13px var(--font); color: var(--text-muted); cursor: pointer;
+}
+.sheet-tab:hover { border-color: var(--border-strong); color: var(--text); }
+.sheet-tab.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+.sheet-tab.active .muted-num { color: rgba(255, 255, 255, .85); }
+.report-sheet.is-hidden { display: none; }
+.report-head { padding: 18px 20px 12px; border-bottom: 1px solid var(--border); }
+.report-head h2 { font-size: 16px; }
+.report-emp-banner {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
+    padding: 14px 20px; background: #ebf8ee; border-bottom: 1px solid #d4edda;
+}
+.report-emp-meta { display: flex; gap: 28px; flex-wrap: wrap; font-size: 14px; }
+.report-emp-meta span { color: var(--text-muted); margin-right: 6px; }
+.report-emp-stats { display: flex; gap: 8px; flex-wrap: wrap; }
+.badge-late { background: var(--danger-soft); color: var(--danger); }
+.report-table-wrap { max-height: none; }
+.report-table th, .report-table td { padding: 8px 14px; }
+.report-table .col-center { text-align: center; }
+.row-weekend { background: #f8fafc; color: var(--text-muted); }
+.status-pr { color: var(--success); font-weight: 700; }
+.status-ab { color: var(--danger); font-weight: 700; }
+.status-late { color: var(--danger); font-weight: 700; }
+.text-faint { color: var(--text-faint); }
+.report-summary-row td { background: var(--surface-2); border-top: 2px solid var(--border-strong); }
+
+@media print {
+    .sidebar, .sidebar-backdrop, .topbar, .no-print { display: none !important; }
+    .shell { display: block; }
+    .content { padding: 0; gap: 16px; }
+    .report-sheet { break-inside: avoid; page-break-after: always; box-shadow: none; border: 1px solid #ccc; }
+    .report-sheet.is-hidden { display: none !important; }
+}

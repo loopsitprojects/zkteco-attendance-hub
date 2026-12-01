@@ -1,0 +1,318 @@
+<?php
+
+namespace App\Services;
+
+use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Builds the summarized per-employee monthly attendance report used by both the web view and Excel export.
+ */
+class MonthlyReportBuilder
+{
+    public const DEFAULT_LATE_AFTER = '09:30';
+
+    public const DEFAULT_EARLY_OUT_BEFORE = '17:00';
+
+    /**
+     * All employees enrolled on the terminal or present in saved attendance logs, sorted by name.
+     *
+     * @return array<string, string> Map of user_id => display name
+     */
+    public function employeeOptions(): array
+    {
+        $options = [];
+        foreach (DB::table('employees')->where('on_device', true)->get(['user_id', 'name']) as $row) {
+            $options[(string) $row->user_id] = $row->name ?: 'No name on device';
+        }
+
+        $withPunches = DB::table('attendance_logs as a')
+            ->leftJoin('employees as e', 'e.user_id', '=', 'a.user_id')
+            ->selectRaw("a.user_id, MAX(COALESCE(NULLIF(e.name, ''), a.employee_name)) AS name")
+            ->groupBy('a.user_id')
+            ->get();
+
+        foreach ($withPunches as $row) {
+            $options[(string) $row->user_id] ??= $row->name ?: 'No name on device';
+        }
+
+        uasort($options, 'strcasecmp');
+
+        return $options;
+    }
+
+    /**
+     * Available YYYY-MM months (punch months merged with the last 12 months), newest first.
+     *
+     * @return array<string, int> Map of YYYY-MM => punch count
+     */
+    public function monthOptions(): array
+    {
+        $counts = DB::table('attendance_logs')
+            ->selectRaw("DATE_FORMAT(punch_time, '%Y-%m') AS month, COUNT(*) AS total")
+            ->groupBy('month')
+            ->pluck('total', 'month')
+            ->map(fn ($v) => (int) $v)
+            ->all();
+
+        $cursor = now()->startOfMonth();
+        for ($i = 0; $i < 12; $i++) {
+            $key = $cursor->format('Y-m');
+            $counts[$key] ??= 0;
+            $cursor->subMonth();
+        }
+
+        krsort($counts);
+
+        return $counts;
+    }
+
+    /**
+     * Generates the monthly summarized report structure.
+     *
+     * @return array{
+     *     month: string,
+     *     month_label: string,
+     *     period_label: string,
+     *     late_after: ?string,
+     *     early_out_before: ?string,
+     *     employees: list<array{
+     *         user_id: string,
+     *         name: string,
+     *         present_days: int,
+     *         absent_days: int,
+     *         off_days: int,
+     *         late_days: int,
+     *         total_late_minutes: int,
+     *         total_late: string,
+     *         rows: list<array{
+     *             date: string,
+     *             day: string,
+     *             is_weekend: bool,
+     *             pr_ab: string,
+     *             in: string,
+     *             out: string,
+     *             in_2: string,
+     *             out_2: string,
+     *             late: string,
+     *             late_minutes: int
+     *         }>
+     *     }>
+     * }
+     */
+    public function build(
+        string $month,
+        ?string $userId = null,
+        ?string $lateAfter = self::DEFAULT_LATE_AFTER,
+        ?string $earlyOutBefore = self::DEFAULT_EARLY_OUT_BEFORE,
+    ): array {
+        $start = $this->parseMonth($month);
+        $end = $start->copy()->endOfMonth();
+
+        $lateAfterNorm = $this->normalizeTime($lateAfter);
+        $earlyOutNorm = $this->normalizeTime($earlyOutBefore);
+        $lateAfterMins = $this->toMinutes($lateAfterNorm);
+        $earlyOutMins = $this->toMinutes($earlyOutNorm);
+
+        $allEmployees = $this->employeeOptions();
+        $userId = $userId !== null && trim($userId) !== '' ? trim($userId) : null;
+
+        if ($userId !== null) {
+            $targetEmployees = [$userId => $allEmployees[$userId] ?? "Employee #{$userId}"];
+        } else {
+            $targetEmployees = $allEmployees;
+        }
+
+        $punchesByUserDate = $this->loadPunches($start, $end, $userId);
+
+        $employees = [];
+        foreach ($targetEmployees as $empId => $empName) {
+            $employees[] = $this->buildEmployeeReport(
+                (string) $empId,
+                $empName,
+                $start,
+                $end,
+                $punchesByUserDate[(string) $empId] ?? [],
+                $lateAfterMins,
+                $earlyOutMins,
+            );
+        }
+
+        return [
+            'month' => $start->format('Y-m'),
+            'month_label' => $start->format('F Y'),
+            'period_label' => $start->format('d/m/Y').' - '.$end->format('d/m/Y'),
+            'late_after' => $lateAfterNorm,
+            'early_out_before' => $earlyOutNorm,
+            'employees' => $employees,
+        ];
+    }
+
+    private function parseMonth(string $month): Carbon
+    {
+        if (preg_match('/^\d{4}-\d{2}$/', trim($month))) {
+            try {
+                return Carbon::createFromFormat('Y-m-d', trim($month).'-01')->startOfDay();
+            } catch (\Throwable) {
+                // Fall through to current month
+            }
+        }
+
+        return now()->startOfMonth()->startOfDay();
+    }
+
+    /**
+     * @return array<string, array<string, list<string>>> user_id => [Y-m-d => ['09:12', '17:11', ...]]
+     */
+    private function loadPunches(Carbon $start, Carbon $end, ?string $userId): array
+    {
+        $query = DB::table('attendance_logs')
+            ->select(['user_id', 'punch_time'])
+            ->whereBetween('punch_time', [
+                $start->format('Y-m-d 00:00:00'),
+                $end->format('Y-m-d 23:59:59'),
+            ])
+            ->orderBy('punch_time');
+
+        if ($userId !== null) {
+            $query->where('user_id', $userId);
+        }
+
+        $grouped = [];
+        foreach ($query->get() as $row) {
+            $ts = (string) $row->punch_time;
+            $date = substr($ts, 0, 10);
+            $time = substr($ts, 11, 5);
+            $grouped[(string) $row->user_id][$date][] = $time;
+        }
+
+        return $grouped;
+    }
+
+    private function buildEmployeeReport(
+        string $userId,
+        string $name,
+        Carbon $start,
+        Carbon $end,
+        array $punchesByDate,
+        ?int $lateAfterMins,
+        ?int $earlyOutMins,
+    ): array {
+        $rows = [];
+        $present = 0;
+        $absent = 0;
+        $off = 0;
+        $lateDays = 0;
+        $totalLateMins = 0;
+
+        for ($day = 1; $day <= $end->day; $day++) {
+            $date = $start->copy()->day($day);
+            $isoDate = $date->format('Y-m-d');
+            $dayOfWeek = $date->dayOfWeek;
+            $isWeekend = $dayOfWeek === Carbon::SATURDAY || $dayOfWeek === Carbon::SUNDAY;
+
+            $dayLabel = match ($dayOfWeek) {
+                Carbon::SATURDAY => 'Saturday',
+                Carbon::SUNDAY => 'Sunday',
+                default => 'Working Day',
+            };
+
+            $punches = $punchesByDate[$isoDate] ?? [];
+            $count = count($punches);
+            $hasPunch = $count > 0;
+
+            $prAb = $hasPunch ? 'Pr' : ($isWeekend ? '-' : 'Ab');
+            if ($prAb === 'Pr') {
+                $present++;
+            } elseif ($prAb === 'Ab') {
+                $absent++;
+            } else {
+                $off++;
+            }
+
+            $in = $punches[0] ?? '00:00';
+            $out = $punches[1] ?? '00:00';
+            $in2 = $punches[2] ?? '00:00';
+            $out2 = $count >= 4 ? $punches[$count - 1] : '00:00';
+
+            $lateMins = 0;
+            if (! $isWeekend && $hasPunch) {
+                if ($lateAfterMins !== null) {
+                    $inMins = $this->toMinutes($in);
+                    if ($inMins !== null && $inMins > $lateAfterMins) {
+                        $lateMins += ($inMins - $lateAfterMins);
+                    }
+                }
+                if ($earlyOutMins !== null && $count >= 2) {
+                    $lastOut = $count >= 4 ? $out2 : $out;
+                    $outMins = $this->toMinutes($lastOut);
+                    if ($outMins !== null && $outMins < $earlyOutMins) {
+                        $lateMins += ($earlyOutMins - $outMins);
+                    }
+                }
+            }
+
+            if ($lateMins > 0) {
+                $lateDays++;
+                $totalLateMins += $lateMins;
+            }
+
+            $rows[] = [
+                'date' => $date->format('d/m/Y'),
+                'day' => $dayLabel,
+                'is_weekend' => $isWeekend,
+                'pr_ab' => $prAb,
+                'in' => $in,
+                'out' => $out,
+                'in_2' => $in2,
+                'out_2' => $out2,
+                'late' => $this->formatMinutes($lateMins),
+                'late_minutes' => $lateMins,
+            ];
+        }
+
+        return [
+            'user_id' => $userId,
+            'name' => $name,
+            'present_days' => $present,
+            'absent_days' => $absent,
+            'off_days' => $off,
+            'late_days' => $lateDays,
+            'total_late_minutes' => $totalLateMins,
+            'total_late' => $this->formatMinutes($totalLateMins),
+            'rows' => $rows,
+        ];
+    }
+
+    private function normalizeTime(?string $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+        $trimmed = trim($value);
+        if (! preg_match('/^(\d{1,2}):(\d{2})$/', $trimmed, $m)) {
+            return null;
+        }
+        $h = (int) $m[1];
+        $min = (int) $m[2];
+        if ($h > 23 || $min > 59) {
+            return null;
+        }
+
+        return sprintf('%02d:%02d', $h, $min);
+    }
+
+    private function toMinutes(?string $hhmm): ?int
+    {
+        if ($hhmm === null || ! preg_match('/^(\d{2}):(\d{2})$/', $hhmm, $m)) {
+            return null;
+        }
+
+        return ((int) $m[1]) * 60 + ((int) $m[2]);
+    }
+
+    private function formatMinutes(int $minutes): string
+    {
+        return sprintf('%02d:%02d', intdiv($minutes, 60), $minutes % 60);
+    }
+}

@@ -1,0 +1,158 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use App\Services\MonthlyReportBuilder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Tests\TestCase;
+use ZipArchive;
+
+class MonthlyReportTest extends TestCase
+{
+    use RefreshDatabase;
+
+    public function test_guests_cannot_open_reports(): void
+    {
+        $this->get('/reports')->assertRedirect('/login');
+        $this->get('/reports/export')->assertRedirect('/login');
+    }
+
+    public function test_monthly_report_matches_screenshot_rules_and_excludes_removed_fields(): void
+    {
+        $viewer = User::factory()->create(['role' => 'viewer']);
+
+        DB::table('employees')->insert([
+            ['user_id' => '000207', 'name' => 'Kavindi Witharana', 'role' => 0, 'on_device' => true],
+            ['user_id' => '000208', 'name' => 'Micaiah Fernando', 'role' => 0, 'on_device' => true],
+        ]);
+
+        // Replicate key dates from October 2026 in the reference sheet
+        $punches = [
+            // 01/10/2026 (Thu): In 09:30, Out 16:53 => Late 00:07
+            ['user_id' => '000207', 'punch_state' => 'CHECK IN', 'punch_time' => '2026-10-01 09:30:00'],
+            ['user_id' => '000207', 'punch_state' => 'CHECK OUT', 'punch_time' => '2026-10-01 16:53:00'],
+            // 02/10/2026 (Fri): In 09:07, Out 17:17 => Late 00:00
+            ['user_id' => '000207', 'punch_state' => 'CHECK IN', 'punch_time' => '2026-10-02 09:07:00'],
+            ['user_id' => '000207', 'punch_state' => 'CHECK OUT', 'punch_time' => '2026-10-02 17:17:00'],
+            // 03/10/2026 (Sat): Punched In 08:30, Out 17:00 => Saturday Pr, Late 00:00
+            ['user_id' => '000207', 'punch_state' => 'CHECK IN', 'punch_time' => '2026-10-03 08:30:00'],
+            ['user_id' => '000207', 'punch_state' => 'CHECK OUT', 'punch_time' => '2026-10-03 17:00:00'],
+            // 08/10/2026 (Thu): In 09:50, Out 18:51 => Late 00:20
+            ['user_id' => '000207', 'punch_state' => 'CHECK IN', 'punch_time' => '2026-10-08 09:50:00'],
+            ['user_id' => '000207', 'punch_state' => 'CHECK OUT', 'punch_time' => '2026-10-08 18:51:00'],
+            // 09/10/2026 (Fri): In 09:18, Out 16:24 => Late 00:36
+            ['user_id' => '000207', 'punch_state' => 'CHECK IN', 'punch_time' => '2026-10-09 09:18:00'],
+            ['user_id' => '000207', 'punch_state' => 'CHECK OUT', 'punch_time' => '2026-10-09 16:24:00'],
+            // 13/10/2026 (Tue): 4 punches with In 09:46, Out 12:30, In 2 13:15, Out 2 17:20 => Late 00:16
+            ['user_id' => '000207', 'punch_state' => 'CHECK IN', 'punch_time' => '2026-10-13 09:46:00'],
+            ['user_id' => '000207', 'punch_state' => 'CHECK OUT', 'punch_time' => '2026-10-13 12:30:00'],
+            ['user_id' => '000207', 'punch_state' => 'CHECK IN', 'punch_time' => '2026-10-13 13:15:00'],
+            ['user_id' => '000207', 'punch_state' => 'CHECK OUT', 'punch_time' => '2026-10-13 17:20:00'],
+        ];
+        DB::table('attendance_logs')->insert($punches);
+
+        $report = app(MonthlyReportBuilder::class)->build('2026-10', '000207');
+        $this->assertSame('01/10/2026 - 31/10/2026', $report['period_label']);
+        $this->assertCount(1, $report['employees']);
+
+        $emp = $report['employees'][0];
+        $this->assertCount(31, $emp['rows']);
+
+        // Day 1 (01/10/2026)
+        $this->assertSame('01/10/2026', $emp['rows'][0]['date']);
+        $this->assertSame('Working Day', $emp['rows'][0]['day']);
+        $this->assertSame('Pr', $emp['rows'][0]['pr_ab']);
+        $this->assertSame('09:30', $emp['rows'][0]['in']);
+        $this->assertSame('16:53', $emp['rows'][0]['out']);
+        $this->assertSame('00:07', $emp['rows'][0]['late']);
+
+        // Day 3 (03/10/2026 Saturday with punch)
+        $this->assertSame('Saturday', $emp['rows'][2]['day']);
+        $this->assertSame('Pr', $emp['rows'][2]['pr_ab']);
+        $this->assertSame('00:00', $emp['rows'][2]['late']);
+
+        // Day 4 (04/10/2026 Sunday without punch)
+        $this->assertSame('Sunday', $emp['rows'][3]['day']);
+        $this->assertSame('-', $emp['rows'][3]['pr_ab']);
+        $this->assertSame('00:00', $emp['rows'][3]['in']);
+
+        // Day 5 (05/10/2026 Monday without punch)
+        $this->assertSame('Working Day', $emp['rows'][4]['day']);
+        $this->assertSame('Ab', $emp['rows'][4]['pr_ab']);
+
+        // Day 8 (08/10/2026)
+        $this->assertSame('00:20', $emp['rows'][7]['late']);
+
+        // Day 9 (09/10/2026)
+        $this->assertSame('00:36', $emp['rows'][8]['late']);
+
+        // Day 13 (4 punches)
+        $this->assertSame('09:46', $emp['rows'][12]['in']);
+        $this->assertSame('12:30', $emp['rows'][12]['out']);
+        $this->assertSame('13:15', $emp['rows'][12]['in_2']);
+        $this->assertSame('17:20', $emp['rows'][12]['out_2']);
+        $this->assertSame('00:16', $emp['rows'][12]['late']);
+
+        // Page view renders cleanly without excluded fields
+        $res = $this->actingAs($viewer)->get('/reports?month=2026-10&user_id=000207');
+        $res->assertOk();
+        $res->assertSee('Summarized Attendance Report For the period 01/10/2026 - 31/10/2026');
+        $res->assertSee('000207');
+        $res->assertSee('Kavindi Witharana');
+        $res->assertDontSee('Designation');
+        $res->assertDontSee('Level 1');
+        $res->assertDontSee('Leave Type');
+        $res->assertDontSee('Leave Amount');
+        $res->assertDontSee('<th>Shift</th>', false);
+
+        // Clearing early_out_before counts arrival lateness only
+        $arrivalOnly = app(MonthlyReportBuilder::class)->build('2026-10', '000207', '09:30', '');
+        $this->assertSame('00:00', $arrivalOnly['employees'][0]['rows'][0]['late']);
+        $this->assertSame('00:00', $arrivalOnly['employees'][0]['rows'][8]['late']);
+        $this->assertSame('00:20', $arrivalOnly['employees'][0]['rows'][7]['late']);
+    }
+
+    public function test_excel_export_builds_valid_multi_sheet_xlsx_workbook(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        DB::table('employees')->insert([
+            ['user_id' => '000207', 'name' => 'Kavindi Witharana', 'role' => 0, 'on_device' => true],
+            ['user_id' => '000208', 'name' => 'Kavindi Witharana', 'role' => 0, 'on_device' => true],
+            ['user_id' => '000209', 'name' => 'Micaiah: Test/Name*1', 'role' => 0, 'on_device' => true],
+        ]);
+        DB::table('attendance_logs')->insert([
+            ['user_id' => '000207', 'punch_state' => 'CHECK IN', 'punch_time' => '2026-10-08 09:50:00'],
+        ]);
+
+        $response = $this->actingAs($admin)->get('/reports/export?month=2026-10&filtered=1&late_after=09:30&early_out_before=17:00');
+        $response->assertOk();
+        $this->assertStringContainsString(
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            (string) $response->headers->get('Content-Type')
+        );
+
+        $file = $response->getFile()->getPathname();
+        $zip = new ZipArchive;
+        $this->assertTrue($zip->open($file) === true);
+
+        $workbookXml = $zip->getFromName('xl/workbook.xml');
+        $this->assertIsString($workbookXml);
+        $this->assertStringContainsString('Kavindi Witharana', $workbookXml);
+        $this->assertStringContainsString('Kavindi Witharana (000208)', $workbookXml);
+        $this->assertStringNotContainsString('Micaiah:', $workbookXml);
+
+        $sheet1 = $zip->getFromName('xl/worksheets/sheet1.xml');
+        $this->assertIsString($sheet1);
+        $this->assertStringContainsString('Summarized Attendance Report For the period 01/10/2026 - 31/10/2026', $sheet1);
+        $this->assertStringContainsString('000207', $sheet1);
+        $this->assertStringContainsString('09:50', $sheet1);
+        $this->assertStringContainsString('00:20', $sheet1);
+        $this->assertStringNotContainsString('Leave Type', $sheet1);
+        $this->assertStringNotContainsString('Designation', $sheet1);
+
+        $zip->close();
+    }
+}
