@@ -195,4 +195,81 @@ class WebhookTest extends TestCase
         $this->assertFalse($delivery->success);
         $this->assertSame('attendance.synced', $delivery->event);
     }
+
+    public function test_daily_summary_fields_are_pushed_for_employee_punches_and_monthly_report(): void
+    {
+        app(Terminal::class)->saveSettings(['ip' => '192.168.1.5', 'port' => 4370, 'mode' => 'push', 'push_serials' => 'TESTSN1']);
+
+        $admin = User::factory()->create(['role' => 'admin']);
+        $viewer = User::factory()->create(['role' => 'viewer']);
+
+        \Illuminate\Support\Facades\DB::table('employees')->insert([
+            'user_id' => '000207',
+            'name' => 'Kavindi Witharana',
+            'role' => 0,
+            'on_device' => true,
+        ]);
+
+        Webhook::create([
+            'name' => 'Daily Summary Hook',
+            'url' => 'https://hooks.example.com/daily',
+            'events' => ['punch.received', 'attendance.report'],
+            'fields' => Webhook::DEFAULT_FIELDS,
+            'active' => true,
+        ]);
+
+        Http::fake(['https://hooks.example.com/*' => Http::response('ok', 200)]);
+
+        // Two punches in one upload for 2026-10-01 => deduplicated into 1 daily summary row with In, Out & Late
+        $this->call('POST', '/iclock/cdata?SN=TESTSN1&table=ATTLOG', [], [], [], [],
+            "000207\t2026-10-01 09:30:00\t0\t1\n000207\t2026-10-01 16:53:00\t1\t1\n"
+        )->assertOk();
+
+        Http::assertSentCount(1);
+        Http::assertSent(function ($req) {
+            $body = json_decode($req->body(), true);
+
+            return $body['event'] === 'punch.received'
+                && $body['count'] === 1
+                && $body['data'] === [[
+                    'user_id' => '000207',
+                    'employee_name' => 'Kavindi Witharana',
+                    'date' => '01/10/2026',
+                    'day' => 'Working Day',
+                    'pr_ab' => 'Pr',
+                    'in' => '09:30',
+                    'out' => '16:53',
+                    'in_2' => '00:00',
+                    'out_2' => '00:00',
+                    'late' => '00:07',
+                ]];
+        });
+
+        // Viewers cannot push reports manually
+        $this->actingAs($viewer)->post('/reports/push', ['month' => '2026-10'])->assertForbidden();
+
+        // Admin pushes October 2026 monthly report for employee 000207
+        $this->actingAs($admin)->post('/reports/push', [
+            'filtered' => '1',
+            'month' => '2026-10',
+            'user_id' => '000207',
+            'late_after' => '09:30',
+            'early_out_before' => '17:00',
+        ])->assertSessionHas('success');
+
+        Http::assertSentCount(2);
+        Http::assertSent(function ($req) {
+            $body = json_decode($req->body(), true);
+
+            return $body['event'] === 'attendance.report'
+                && $body['count'] === 31
+                && $body['data'][0]['user_id'] === '000207'
+                && $body['data'][0]['employee_name'] === 'Kavindi Witharana'
+                && $body['data'][0]['date'] === '01/10/2026'
+                && $body['data'][0]['late'] === '00:07'
+                && ! array_key_exists('shift', $body['data'][0])
+                && ! array_key_exists('leave_type', $body['data'][0])
+                && ! array_key_exists('leave_amount', $body['data'][0]);
+        });
+    }
 }

@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Webhook;
+use App\Services\AttendanceStore;
 use App\Services\MonthlyReportBuilder;
+use App\Services\WebhookDispatcher;
 use App\Services\XlsxWorkbook;
 use Illuminate\Http\Request;
 
@@ -21,6 +24,9 @@ class ReportController extends Controller
         $page = max(1, (int) $request->query('page', 1));
 
         $report = $builder->build($month, $userId, $lateAfter, $earlyOutBefore, $page, $perPage);
+        $reportWebhookCount = Webhook::where('active', true)->get()
+            ->filter(fn (Webhook $w) => $w->subscribesTo('attendance.report'))
+            ->count();
 
         return view('reports.index', [
             'employeeOptions' => $employeeOptions,
@@ -31,6 +37,7 @@ class ReportController extends Controller
             'earlyOutBefore' => $report['early_out_before'] ?? '',
             'perPage' => $perPage,
             'report' => $report,
+            'reportWebhookCount' => $reportWebhookCount,
         ]);
     }
 
@@ -52,6 +59,49 @@ class ReportController extends Controller
         ])->deleteFileAfterSend(true);
     }
 
+    public function push(Request $request, MonthlyReportBuilder $builder, WebhookDispatcher $webhooks, AttendanceStore $store)
+    {
+        $subscribed = Webhook::where('active', true)->get()
+            ->filter(fn (Webhook $w) => $w->subscribesTo('attendance.report'));
+
+        if ($subscribed->isEmpty()) {
+            return back()->with('error', 'No active webhooks are subscribed to "attendance.report". Enable it under Webhooks first.');
+        }
+
+        $monthOptions = $builder->monthOptions();
+        [$month, $userId, $lateAfter, $earlyOutBefore] = $this->filters($request, $monthOptions);
+        $report = $builder->build($month, $userId, $lateAfter, $earlyOutBefore);
+        $serial = $store->deviceState()['serialNumber'] ?? null;
+
+        $records = [];
+        foreach ($report['employees'] as $emp) {
+            foreach ($emp['rows'] as $row) {
+                $records[] = [
+                    'user_id' => $emp['user_id'],
+                    'employee_name' => $emp['name'],
+                    'date' => $row['date'],
+                    'day' => $row['day'],
+                    'pr_ab' => $row['pr_ab'],
+                    'in' => $row['in'],
+                    'out' => $row['out'],
+                    'in_2' => $row['in_2'],
+                    'out_2' => $row['out_2'],
+                    'late' => $row['late'],
+                    'device_serial' => $serial,
+                ];
+            }
+        }
+
+        $webhooks->dispatch('attendance.report', $records);
+
+        return back()->with('success', sprintf(
+            'Pushed %s daily report rows (%s) to %d webhook(s).',
+            number_format(count($records)),
+            $report['month_label'],
+            $subscribed->count()
+        ));
+    }
+
     /**
      * @return array{0: string, 1: ?string, 2: ?string, 3: ?string}
      */
@@ -65,21 +115,21 @@ class ReportController extends Controller
             }
         }
 
-        $month = trim((string) $request->query('month', $defaultMonth));
+        $month = trim((string) $request->input('month', $defaultMonth));
         if (! preg_match('/^\d{4}-\d{2}$/', $month)) {
             $month = $defaultMonth;
         }
 
-        $userId = trim((string) $request->query('user_id', ''));
+        $userId = trim((string) $request->input('user_id', ''));
         $userId = $userId !== '' ? $userId : null;
 
         $isFiltered = $request->boolean('filtered');
         $lateAfter = $isFiltered
-            ? $request->query('late_after')
-            : $request->query('late_after', MonthlyReportBuilder::DEFAULT_LATE_AFTER);
+            ? $request->input('late_after')
+            : $request->input('late_after', MonthlyReportBuilder::DEFAULT_LATE_AFTER);
         $earlyOutBefore = $isFiltered
-            ? $request->query('early_out_before')
-            : $request->query('early_out_before', MonthlyReportBuilder::DEFAULT_EARLY_OUT_BEFORE);
+            ? $request->input('early_out_before')
+            : $request->input('early_out_before', MonthlyReportBuilder::DEFAULT_EARLY_OUT_BEFORE);
 
         return [$month, $userId, $lateAfter, $earlyOutBefore];
     }

@@ -21,6 +21,8 @@ class WebhookDispatcher
 
     private bool $terminatingRegistered = false;
 
+    public function __construct(private MonthlyReportBuilder $reports) {}
+
     /**
      * Queues delivery to run after the current HTTP response finishes (so the ZKTeco
      * terminal never times out waiting on a slow downstream webhook server).
@@ -65,10 +67,17 @@ class WebhookDispatcher
         }
 
         $webhooks = Webhook::where('active', true)->get();
-        foreach ($webhooks as $webhook) {
-            if (! $webhook->subscribesTo($event)) {
-                continue;
-            }
+        $matching = $webhooks->filter(fn (Webhook $w) => $w->subscribesTo($event));
+        if ($matching->isEmpty()) {
+            return;
+        }
+
+        if (in_array($event, ['punch.received', 'attendance.synced'], true)
+            && $matching->contains(fn (Webhook $w) => $w->requestsDailySummary())) {
+            $records = $this->enrichDailySummary($records);
+        }
+
+        foreach ($matching as $webhook) {
             $this->deliver($webhook, $event, $records);
         }
     }
@@ -80,7 +89,7 @@ class WebhookDispatcher
         $sample = $event === 'employee.updated'
             ? [[
                 'user_id' => '000207',
-                'employee_name' => 'Test Employee',
+                'employee_name' => 'Kavindi Witharana',
                 'role' => 0,
                 'card' => '12345678',
                 'group_name' => '1',
@@ -88,9 +97,17 @@ class WebhookDispatcher
             ]]
             : [[
                 'user_id' => '000207',
-                'employee_name' => 'Test Employee',
+                'employee_name' => 'Kavindi Witharana',
+                'date' => '01/10/2026',
+                'day' => 'Working Day',
+                'pr_ab' => 'Pr',
+                'in' => '09:30',
+                'out' => '16:53',
+                'in_2' => '00:00',
+                'out_2' => '00:00',
+                'late' => '00:07',
                 'punch_state' => 'CHECK IN',
-                'punch_time' => now()->format('Y-m-d H:i:s'),
+                'punch_time' => '2026-10-01 09:30:00',
                 'verify_type' => 'Fingerprint',
                 'raw_status' => 1,
                 'raw_punch' => 0,
@@ -101,8 +118,50 @@ class WebhookDispatcher
         return $this->deliver($webhook, $event, $sample);
     }
 
+    /**
+     * Merges daily summarized attendance columns (Date, Day, Pr/Ab, In, Out, In 2, Out 2, Late)
+     * onto punch records using the saved punches for each affected (user_id, date).
+     *
+     * @param  list<array<string, mixed>>  $records
+     * @return list<array<string, mixed>>
+     */
+    private function enrichDailySummary(array $records): array
+    {
+        $cache = [];
+        $enriched = [];
+        foreach ($records as $record) {
+            $userId = (string) ($record['user_id'] ?? '');
+            $punchTime = (string) ($record['punch_time'] ?? '');
+            $isoDate = strlen($punchTime) >= 10 ? substr($punchTime, 0, 10) : '';
+            if ($userId !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $isoDate)) {
+                $key = "{$userId}|{$isoDate}";
+                $cache[$key] ??= $this->reports->summarizeUserDay(
+                    $userId,
+                    $record['employee_name'] ?? null,
+                    $isoDate,
+                );
+                // Keep punch-level fields while supplying computed daily summary columns
+                $enriched[] = array_merge($record, $cache[$key]);
+            } else {
+                $enriched[] = $record;
+            }
+        }
+
+        return $enriched;
+    }
+
     private function deliver(Webhook $webhook, string $event, array $records): WebhookDelivery
     {
+        if (in_array($event, ['punch.received', 'attendance.synced'], true)
+            && $webhook->requestsDailySummary()
+            && ! $webhook->requestsRawPunchFields()) {
+            $deduped = [];
+            foreach ($records as $r) {
+                $deduped[($r['user_id'] ?? '').'|'.($r['date'] ?? '')] = $r;
+            }
+            $records = array_values($deduped);
+        }
+
         $filtered = array_values(array_map(fn ($r) => $webhook->filterRecord($r), $records));
         $body = json_encode([
             'event' => $event,

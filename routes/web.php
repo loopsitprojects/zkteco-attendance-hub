@@ -41,6 +41,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/device/time', [DeviceController::class, 'syncTime'])->name('device.time');
         Route::post('/device/voice', [DeviceController::class, 'testVoice'])->name('device.voice');
         Route::post('/device/restart', [DeviceController::class, 'restart'])->name('device.restart');
+        Route::post('/reports/push', [ReportController::class, 'push'])->name('reports.push');
 
         Route::get('/settings', [SettingsController::class, 'edit'])->name('settings');
         Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');

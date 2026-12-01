@@ -58,8 +58,28 @@
             Download Excel (.xlsx)
         </a>
 
+        @if (auth()->user()->isAdmin() && $reportWebhookCount > 0)
+            <button type="submit"
+                    form="reportPushForm"
+                    class="btn btn-secondary"
+                    title="Push this report's rows to active attendance.report webhooks">
+                Push to Webhook ({{ $reportWebhookCount }})
+            </button>
+        @endif
+
         <button type="button" class="btn btn-ghost" onclick="window.print()">Print</button>
     </form>
+
+    @if (auth()->user()->isAdmin() && $reportWebhookCount > 0)
+        <form method="POST" action="{{ route('reports.push') }}" id="reportPushForm" style="display: none;">
+            @csrf
+            <input type="hidden" name="filtered" value="1">
+            <input type="hidden" name="month" value="{{ $selectedMonth }}">
+            <input type="hidden" name="user_id" value="{{ $selectedUserId }}">
+            <input type="hidden" name="late_after" value="{{ $lateAfter }}">
+            <input type="hidden" name="early_out_before" value="{{ $earlyOutBefore }}">
+        </form>
+    @endif
 
     @php
         $pg = $report['pagination'] ?? null;

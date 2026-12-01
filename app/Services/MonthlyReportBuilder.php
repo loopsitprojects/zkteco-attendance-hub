@@ -212,6 +212,48 @@ class MonthlyReportBuilder
         return $grouped;
     }
 
+    /**
+     * Computes the single-day attendance summary row for one employee from saved DB punches.
+     *
+     * @return array<string, mixed>
+     */
+    public function summarizeUserDay(
+        string $userId,
+        ?string $employeeName,
+        string $isoDate,
+        ?string $lateAfter = self::DEFAULT_LATE_AFTER,
+        ?string $earlyOutBefore = self::DEFAULT_EARLY_OUT_BEFORE,
+    ): array {
+        $date = Carbon::createFromFormat('Y-m-d', $isoDate)->startOfDay();
+        $punches = DB::table('attendance_logs')
+            ->where('user_id', $userId)
+            ->whereBetween('punch_time', ["{$isoDate} 00:00:00", "{$isoDate} 23:59:59"])
+            ->orderBy('punch_time')
+            ->pluck('punch_time')
+            ->map(fn ($ts) => substr((string) $ts, 11, 5))
+            ->all();
+
+        $row = $this->buildDayRow(
+            $date,
+            $punches,
+            $this->toMinutes($this->normalizeTime($lateAfter)),
+            $this->toMinutes($this->normalizeTime($earlyOutBefore)),
+        );
+
+        return [
+            'user_id' => $userId,
+            'employee_name' => $employeeName ?: ($this->employeeOptions()[$userId] ?? ''),
+            'date' => $row['date'],
+            'day' => $row['day'],
+            'pr_ab' => $row['pr_ab'],
+            'in' => $row['in'],
+            'out' => $row['out'],
+            'in_2' => $row['in_2'],
+            'out_2' => $row['out_2'],
+            'late' => $row['late'],
+        ];
+    }
+
     private function buildEmployeeReport(
         string $userId,
         string $name,
@@ -231,67 +273,22 @@ class MonthlyReportBuilder
         for ($day = 1; $day <= $end->day; $day++) {
             $date = $start->copy()->day($day);
             $isoDate = $date->format('Y-m-d');
-            $dayOfWeek = $date->dayOfWeek;
-            $isWeekend = $dayOfWeek === Carbon::SATURDAY || $dayOfWeek === Carbon::SUNDAY;
+            $row = $this->buildDayRow($date, $punchesByDate[$isoDate] ?? [], $lateAfterMins, $earlyOutMins);
 
-            $dayLabel = match ($dayOfWeek) {
-                Carbon::SATURDAY => 'Saturday',
-                Carbon::SUNDAY => 'Sunday',
-                default => 'Working Day',
-            };
-
-            $punches = $punchesByDate[$isoDate] ?? [];
-            $count = count($punches);
-            $hasPunch = $count > 0;
-
-            $prAb = $hasPunch ? 'Pr' : ($isWeekend ? '-' : 'Ab');
-            if ($prAb === 'Pr') {
+            if ($row['pr_ab'] === 'Pr') {
                 $present++;
-            } elseif ($prAb === 'Ab') {
+            } elseif ($row['pr_ab'] === 'Ab') {
                 $absent++;
             } else {
                 $off++;
             }
 
-            $in = $punches[0] ?? '00:00';
-            $out = $punches[1] ?? '00:00';
-            $in2 = $punches[2] ?? '00:00';
-            $out2 = $count >= 4 ? $punches[$count - 1] : '00:00';
-
-            $lateMins = 0;
-            if (! $isWeekend && $hasPunch) {
-                if ($lateAfterMins !== null) {
-                    $inMins = $this->toMinutes($in);
-                    if ($inMins !== null && $inMins > $lateAfterMins) {
-                        $lateMins += ($inMins - $lateAfterMins);
-                    }
-                }
-                if ($earlyOutMins !== null && $count >= 2) {
-                    $lastOut = $count >= 4 ? $out2 : $out;
-                    $outMins = $this->toMinutes($lastOut);
-                    if ($outMins !== null && $outMins < $earlyOutMins) {
-                        $lateMins += ($earlyOutMins - $outMins);
-                    }
-                }
-            }
-
-            if ($lateMins > 0) {
+            if ($row['late_minutes'] > 0) {
                 $lateDays++;
-                $totalLateMins += $lateMins;
+                $totalLateMins += $row['late_minutes'];
             }
 
-            $rows[] = [
-                'date' => $date->format('d/m/Y'),
-                'day' => $dayLabel,
-                'is_weekend' => $isWeekend,
-                'pr_ab' => $prAb,
-                'in' => $in,
-                'out' => $out,
-                'in_2' => $in2,
-                'out_2' => $out2,
-                'late' => $this->formatMinutes($lateMins),
-                'late_minutes' => $lateMins,
-            ];
+            $rows[] = $row;
         }
 
         return [
@@ -304,6 +301,61 @@ class MonthlyReportBuilder
             'total_late_minutes' => $totalLateMins,
             'total_late' => $this->formatMinutes($totalLateMins),
             'rows' => $rows,
+        ];
+    }
+
+    private function buildDayRow(
+        Carbon $date,
+        array $punches,
+        ?int $lateAfterMins,
+        ?int $earlyOutMins,
+    ): array {
+        $dayOfWeek = $date->dayOfWeek;
+        $isWeekend = $dayOfWeek === Carbon::SATURDAY || $dayOfWeek === Carbon::SUNDAY;
+
+        $dayLabel = match ($dayOfWeek) {
+            Carbon::SATURDAY => 'Saturday',
+            Carbon::SUNDAY => 'Sunday',
+            default => 'Working Day',
+        };
+
+        $count = count($punches);
+        $hasPunch = $count > 0;
+        $prAb = $hasPunch ? 'Pr' : ($isWeekend ? '-' : 'Ab');
+
+        $in = $punches[0] ?? '00:00';
+        $out = $punches[1] ?? '00:00';
+        $in2 = $punches[2] ?? '00:00';
+        $out2 = $count >= 4 ? $punches[$count - 1] : '00:00';
+
+        $lateMins = 0;
+        if (! $isWeekend && $hasPunch) {
+            if ($lateAfterMins !== null) {
+                $inMins = $this->toMinutes($in);
+                if ($inMins !== null && $inMins > $lateAfterMins) {
+                    $lateMins += ($inMins - $lateAfterMins);
+                }
+            }
+            if ($earlyOutMins !== null && $count >= 2) {
+                $lastOut = $count >= 4 ? $out2 : $out;
+                $outMins = $this->toMinutes($lastOut);
+                if ($outMins !== null && $outMins < $earlyOutMins) {
+                    $lateMins += ($earlyOutMins - $outMins);
+                }
+            }
+        }
+
+        return [
+            'date' => $date->format('d/m/Y'),
+            'day' => $dayLabel,
+            'is_weekend' => $isWeekend,
+            'pr_ab' => $prAb,
+            'in' => $in,
+            'out' => $out,
+            'in_2' => $in2,
+            'out_2' => $out2,
+            'late' => $this->formatMinutes($lateMins),
+            'late_minutes' => $lateMins,
         ];
     }
 
