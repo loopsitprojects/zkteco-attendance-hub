@@ -1,9 +1,109 @@
 @extends('layouts.app')
 
-@section('title', 'Webhooks')
-@section('subtitle', 'Push selected attendance & employee data to external URLs')
+@section('title', 'Webhooks & API')
+@section('subtitle', 'Push events to webhooks or share GET API endpoints for pull sync')
 
 @section('content')
+@if (session('new_api_token'))
+    <div class="alert alert-info">
+        <strong>New API Token (copy now — shown once):</strong>
+        <div style="margin-top: 6px;"><code style="font-size: 13px; user-select: all;">{{ session('new_api_token') }}</code></div>
+        <div style="margin-top: 6px; font-size: 12.5px;">
+            Example: <code>curl -H "Authorization: Bearer {{ session('new_api_token') }}" "{{ url('/api/employees') }}"</code>
+        </div>
+    </div>
+@endif
+
+<div class="card">
+    <div class="card-header">
+        <div>
+            <h2>Pull Sync GET API Endpoints</h2>
+            <p>Share these read-only JSON endpoints and a Bearer token with your integration developer for pull sync.</p>
+        </div>
+    </div>
+    <div class="card-body">
+        <div class="grid-2" style="align-items: start;">
+            <div>
+                <table class="kv" style="width: 100%;">
+                    <tbody>
+                        <tr>
+                            <th>Employees</th>
+                            <td>
+                                <code>GET {{ url('/api/employees') }}</code>
+                                <div class="text-muted" style="font-size: 12px;">Optional: <code>?on_device=1&amp;updated_since=2026-12-01&amp;search=...&amp;page=1&amp;per_page=100</code></div>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>Raw punches</th>
+                            <td>
+                                <code>GET {{ url('/api/attendance') }}</code>
+                                <div class="text-muted" style="font-size: 12px;">Optional: <code>?since_id=0&amp;from=2026-12-01&amp;to=2026-12-31&amp;user_id=207&amp;page=1&amp;per_page=200</code></div>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>Daily summary</th>
+                            <td>
+                                <code>GET {{ url('/api/attendance/summary') }}</code>
+                                <div class="text-muted" style="font-size: 12px;">Optional: <code>?month=2026-12&amp;user_id=207&amp;late_after=09:30&amp;early_out_before=17:00</code></div>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>Authentication</th>
+                            <td>
+                                <code>Authorization: Bearer &lt;token&gt;</code> <span class="text-muted">or</span> <code>X-API-Key: &lt;token&gt;</code>
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+
+            <div>
+                <form method="POST" action="{{ route('webhooks.tokens.store') }}" style="display: flex; gap: 8px; align-items: flex-end; flex-wrap: wrap; margin-bottom: 12px;">
+                    @csrf
+                    <label class="toolbar-field" style="flex: 1; min-width: 180px;">
+                        <span>Create API token</span>
+                        <input class="input" name="token_name" placeholder="e.g. HR System Pull Sync" required maxlength="100">
+                    </label>
+                    <button type="submit" class="btn btn-primary">Generate token</button>
+                </form>
+
+                @if ($apiTokens->isEmpty())
+                    <p class="text-muted" style="margin: 0; font-size: 13px;">No API tokens issued yet.</p>
+                @else
+                    <div class="table-wrap">
+                        <table class="delivery-table">
+                            <thead>
+                                <tr>
+                                    <th>Name</th>
+                                    <th>Prefix</th>
+                                    <th>Last used</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach ($apiTokens as $tok)
+                                    <tr>
+                                        <td><strong>{{ $tok->name }}</strong></td>
+                                        <td><code>{{ $tok->prefix }}…</code></td>
+                                        <td>{{ $tok->last_used_at ? $tok->last_used_at->diffForHumans() : 'Never' }}</td>
+                                        <td>
+                                            <form method="POST" action="{{ route('webhooks.tokens.destroy', $tok) }}" onsubmit="return confirm({{ \Illuminate\Support\Js::from('Revoke API token "'.$tok->name.'"?') }});">
+                                                @csrf
+                                                @method('DELETE')
+                                                <button type="submit" class="btn btn-danger btn-sm">Revoke</button>
+                                            </form>
+                                        </td>
+                                    </tr>
+                                @endforeach
+                            </tbody>
+                        </table>
+                    </div>
+                @endif
+            </div>
+        </div>
+    </div>
+</div>
+
 <div class="grid-2 webhook-grid">
     <div class="webhook-list">
         <div class="card">

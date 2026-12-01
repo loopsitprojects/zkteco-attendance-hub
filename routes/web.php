@@ -52,6 +52,8 @@ Route::middleware('auth')->group(function () {
         Route::put('/webhooks/{webhook}', [WebhookController::class, 'update'])->name('webhooks.update');
         Route::post('/webhooks/{webhook}/test', [WebhookController::class, 'test'])->name('webhooks.test');
         Route::delete('/webhooks/{webhook}', [WebhookController::class, 'destroy'])->name('webhooks.destroy');
+        Route::post('/webhooks/tokens', [WebhookController::class, 'storeToken'])->name('webhooks.tokens.store');
+        Route::delete('/webhooks/tokens/{token}', [WebhookController::class, 'destroyToken'])->name('webhooks.tokens.destroy');
 
         Route::get('/users', [UserController::class, 'index'])->name('users');
         Route::post('/users', [UserController::class, 'store'])->name('users.store');

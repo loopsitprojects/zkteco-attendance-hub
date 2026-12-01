@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ApiToken;
 use App\Models\Webhook;
 use App\Services\AttendanceStore;
 use App\Services\WebhookDispatcher;
@@ -16,8 +17,11 @@ class WebhookController extends Controller
             ->orderBy('name')
             ->get();
 
+        $apiTokens = ApiToken::latest('id')->get();
+
         return view('webhooks.index', [
             'webhooks' => $webhooks,
+            'apiTokens' => $apiTokens,
         ]);
     }
 
@@ -58,6 +62,27 @@ class WebhookController extends Controller
         $webhook->delete();
 
         return back()->with('success', "Deleted webhook \"{$name}\".");
+    }
+
+    public function storeToken(Request $request)
+    {
+        $data = $request->validate([
+            'token_name' => ['required', 'string', 'max:100'],
+        ]);
+
+        [$token, $plain] = ApiToken::issue($data['token_name']);
+
+        return back()
+            ->with('success', "API token \"{$token->name}\" created. Copy it now — it will not be shown again.")
+            ->with('new_api_token', $plain);
+    }
+
+    public function destroyToken(ApiToken $token)
+    {
+        $name = $token->name;
+        $token->delete();
+
+        return back()->with('success', "Revoked API token \"{$name}\".");
     }
 
     private function validated(Request $request): array

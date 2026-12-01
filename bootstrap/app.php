@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
+        api: __DIR__.'/../routes/api.php',
         commands: __DIR__.'/../routes/console.php',
         health: '/up',
         then: function () {
@@ -15,7 +16,10 @@ return Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->alias(['admin' => \App\Http\Middleware\EnsureAdmin::class]);
+        $middleware->alias([
+            'admin' => \App\Http\Middleware\EnsureAdmin::class,
+            'api.token' => \App\Http\Middleware\AuthenticateApiToken::class,
+        ]);
         $middleware->web(prepend: [\App\Http\Middleware\ForceHttps::class]);
         // Only when a proxy (e.g. Cloudflare) sits in front: list its IPs in TRUSTED_PROXIES.
         // Trusting everyone would let anyone fake their IP and dodge the login lockout.
