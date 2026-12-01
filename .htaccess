@@ -6,13 +6,18 @@ DirectoryIndex public/index.php index.php
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
-    # Second pass (inside public/): serve real files (CSS, JS, images), send the rest to Laravel
-    RewriteCond %{REQUEST_FILENAME} -f
-    RewriteRule ^public/ - [L]
-    RewriteRule ^public/ public/index.php [L,QSA]
+    # BASE = the folder this file is in, as seen in the address (e.g. /atthub)
+    RewriteCond %{REQUEST_URI}::$0 ^(/.+)/(.*)::\2$
+    RewriteRule .* - [E=BASE:%1]
 
-    # First pass: look for everything inside public/
-    RewriteRule ^(.*)$ public/$1 [L,QSA]
+    # Already inside public/: leave it alone
+    RewriteRule ^public/ - [L]
+
+    # CSS, JS, images and fonts come from public/
+    RewriteRule ^(.+\.(?:css|js|map|png|jpe?g|gif|svg|webp|ico|woff2?|ttf|eot|txt))$ %{ENV:BASE}/public/$1 [L]
+
+    # Everything else goes to Laravel
+    RewriteRule ^ %{ENV:BASE}/public/index.php [L]
 </IfModule>
 
 # Protect sensitive files and directories
