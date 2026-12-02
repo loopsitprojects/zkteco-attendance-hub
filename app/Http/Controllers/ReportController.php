@@ -16,14 +16,14 @@ class ReportController extends Controller
         $employeeOptions = $builder->employeeOptions();
         $monthOptions = $builder->monthOptions();
 
-        [$month, $userId, $lateAfter, $earlyOutBefore] = $this->filters($request, $monthOptions);
+        [$month, $userId, $lateAfter, $earlyOutBefore, $fromDate, $toDate] = $this->filters($request, $monthOptions);
         $perPage = (int) $request->query('per_page', 1);
         if (! in_array($perPage, [1, 5, 10, 25], true)) {
             $perPage = 1;
         }
         $page = max(1, (int) $request->query('page', 1));
 
-        $report = $builder->build($month, $userId, $lateAfter, $earlyOutBefore, $page, $perPage);
+        $report = $builder->build($month, $userId, $lateAfter, $earlyOutBefore, $page, $perPage, $fromDate, $toDate);
         $reportWebhookCount = Webhook::where('active', true)->get()
             ->filter(fn (Webhook $w) => $w->subscribesTo('attendance.report'))
             ->count();
@@ -32,6 +32,8 @@ class ReportController extends Controller
             'employeeOptions' => $employeeOptions,
             'monthOptions' => $monthOptions,
             'selectedMonth' => $report['month'],
+            'fromDate' => $report['is_custom_range'] ? $report['from_date'] : '',
+            'toDate' => $report['is_custom_range'] ? $report['to_date'] : '',
             'selectedUserId' => $userId ?? '',
             'lateAfter' => $report['late_after'] ?? '',
             'earlyOutBefore' => $report['early_out_before'] ?? '',
@@ -44,15 +46,45 @@ class ReportController extends Controller
     public function export(Request $request, MonthlyReportBuilder $builder, XlsxWorkbook $xlsx)
     {
         $monthOptions = $builder->monthOptions();
-        [$month, $userId, $lateAfter, $earlyOutBefore] = $this->filters($request, $monthOptions);
-        $report = $builder->build($month, $userId, $lateAfter, $earlyOutBefore);
-
-        $path = $xlsx->createMonthlyReport($report);
+        [$month, $userId, $lateAfter, $earlyOutBefore, $fromDate, $toDate] = $this->filters($request, $monthOptions);
+        $report = $builder->build($month, $userId, $lateAfter, $earlyOutBefore, null, 1, $fromDate, $toDate);
 
         $slug = $userId !== null && isset($report['employees'][0])
             ? preg_replace('/[^0-9A-Za-z_-]+/', '_', $report['employees'][0]['name'] ?: $userId)
             : 'all_employees';
-        $filename = "summarized_attendance_{$report['month']}_{$slug}.xlsx";
+        $periodSlug = $report['is_custom_range']
+            ? "{$report['from_date']}_to_{$report['to_date']}"
+            : $report['month'];
+
+        if (strtolower((string) $request->query('format', 'xlsx')) === 'csv') {
+            $filename = "summarized_attendance_{$periodSlug}_{$slug}.csv";
+
+            return response()->streamDownload(function () use ($report) {
+                $fp = fopen('php://output', 'w');
+                fwrite($fp, "\xEF\xBB\xBF");
+                fputcsv($fp, ['Number', 'Name', 'Date', 'Day', 'Pr/Ab', 'In', 'Out', 'In 2', 'Out 2', 'Late']);
+                foreach ($report['employees'] as $emp) {
+                    foreach ($emp['rows'] as $row) {
+                        fputcsv($fp, array_map([self::class, 'csvSafe'], [
+                            $emp['user_id'],
+                            $emp['name'],
+                            $row['date'],
+                            $row['day'],
+                            $row['pr_ab'],
+                            $row['in'],
+                            $row['out'],
+                            $row['in_2'],
+                            $row['out_2'],
+                            $row['late'],
+                        ]));
+                    }
+                }
+                fclose($fp);
+            }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
+        }
+
+        $path = $xlsx->createMonthlyReport($report);
+        $filename = "summarized_attendance_{$periodSlug}_{$slug}.xlsx";
 
         return response()->download($path, $filename, [
             'Content-Type' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -69,8 +101,8 @@ class ReportController extends Controller
         }
 
         $monthOptions = $builder->monthOptions();
-        [$month, $userId, $lateAfter, $earlyOutBefore] = $this->filters($request, $monthOptions);
-        $report = $builder->build($month, $userId, $lateAfter, $earlyOutBefore);
+        [$month, $userId, $lateAfter, $earlyOutBefore, $fromDate, $toDate] = $this->filters($request, $monthOptions);
+        $report = $builder->build($month, $userId, $lateAfter, $earlyOutBefore, null, 1, $fromDate, $toDate);
         $serial = $store->deviceState()['serialNumber'] ?? null;
 
         $records = [];
@@ -103,7 +135,17 @@ class ReportController extends Controller
     }
 
     /**
-     * @return array{0: string, 1: ?string, 2: ?string, 3: ?string}
+     * Prevents spreadsheet formula injection while keeping a standalone "-" intact.
+     */
+    public static function csvSafe($value): string
+    {
+        $text = (string) $value;
+
+        return preg_match('/^[=+@]|^-.+/', $text) ? "'".$text : $text;
+    }
+
+    /**
+     * @return array{0: string, 1: ?string, 2: ?string, 3: ?string, 4: ?string, 5: ?string}
      */
     private function filters(Request $request, array $monthOptions): array
     {
@@ -120,6 +162,11 @@ class ReportController extends Controller
             $month = $defaultMonth;
         }
 
+        $fromDate = trim((string) $request->input('from_date', ''));
+        $toDate = trim((string) $request->input('to_date', ''));
+        $fromDate = $fromDate !== '' ? $fromDate : null;
+        $toDate = $toDate !== '' ? $toDate : null;
+
         $userId = trim((string) $request->input('user_id', ''));
         $userId = $userId !== '' ? $userId : null;
 
@@ -131,6 +178,6 @@ class ReportController extends Controller
             ? $request->input('early_out_before')
             : $request->input('early_out_before', MonthlyReportBuilder::DEFAULT_EARLY_OUT_BEFORE);
 
-        return [$month, $userId, $lateAfter, $earlyOutBefore];
+        return [$month, $userId, $lateAfter, $earlyOutBefore, $fromDate, $toDate];
     }
 }

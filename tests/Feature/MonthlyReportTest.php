@@ -176,4 +176,47 @@ class MonthlyReportTest extends TestCase
 
         $zip->close();
     }
+
+    public function test_custom_date_range_filtering_and_csv_download(): void
+    {
+        $viewer = User::factory()->create(['role' => 'viewer']);
+
+        DB::table('employees')->insert([
+            ['user_id' => '000207', 'name' => 'Kavindi Witharana', 'role' => 0, 'on_device' => true],
+        ]);
+        DB::table('attendance_logs')->insert([
+            ['user_id' => '000207', 'punch_state' => 'CHECK IN', 'punch_time' => '2026-10-01 09:30:00'],
+            ['user_id' => '000207', 'punch_state' => 'CHECK OUT', 'punch_time' => '2026-10-01 16:53:00'],
+            ['user_id' => '000207', 'punch_state' => 'CHECK IN', 'punch_time' => '2026-11-02 09:05:00'],
+            ['user_id' => '000207', 'punch_state' => 'CHECK OUT', 'punch_time' => '2026-11-02 17:10:00'],
+        ]);
+
+        // Cross-month custom range (2026-10-30 to 2026-11-02 = 4 days)
+        $res = $this->actingAs($viewer)->get('/reports?from_date=2026-10-30&to_date=2026-11-02&user_id=000207');
+        $res->assertOk();
+        $res->assertSee('Summarized Attendance Report For the period 30/10/2026 - 02/11/2026');
+        $res->assertSee('02/11/2026');
+        $res->assertSee('09:05');
+        $res->assertDontSee('01/10/2026');
+
+        // CSV export for 2026-10-01 to 2026-10-04 (Thu Pr, Fri Ab, Sat -, Sun -)
+        $csvRes = $this->actingAs($viewer)->get('/reports/export?format=csv&from_date=2026-10-01&to_date=2026-10-04&user_id=000207');
+        $csvRes->assertOk();
+        $this->assertStringContainsString('text/csv', (string) $csvRes->headers->get('Content-Type'));
+        $this->assertStringContainsString('summarized_attendance_2026-10-01_to_2026-10-04_Kavindi_Witharana.csv', (string) $csvRes->headers->get('Content-Disposition'));
+
+        $csvContent = $csvRes->streamedContent();
+        $this->assertStringStartsWith("\xEF\xBB\xBF", $csvContent);
+        $lines = array_values(array_filter(explode("\n", trim(substr($csvContent, 3)))));
+        $this->assertCount(5, $lines); // header + 4 days
+
+        $header = str_getcsv($lines[0]);
+        $this->assertSame(['Number', 'Name', 'Date', 'Day', 'Pr/Ab', 'In', 'Out', 'In 2', 'Out 2', 'Late'], $header);
+
+        $day1 = str_getcsv($lines[1]);
+        $this->assertSame(['000207', 'Kavindi Witharana', '01/10/2026', 'Working Day', 'Pr', '09:30', '16:53', '00:00', '00:00', '00:07'], $day1);
+
+        $day4 = str_getcsv($lines[4]);
+        $this->assertSame(['000207', 'Kavindi Witharana', '04/10/2026', 'Sunday', '-', '00:00', '00:00', '00:00', '00:00', '00:00'], $day4);
+    }
 }

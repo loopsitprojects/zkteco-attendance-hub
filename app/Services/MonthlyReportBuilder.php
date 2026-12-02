@@ -107,9 +107,29 @@ class MonthlyReportBuilder
         ?string $earlyOutBefore = self::DEFAULT_EARLY_OUT_BEFORE,
         ?int $page = null,
         int $perPage = 1,
+        ?string $fromDate = null,
+        ?string $toDate = null,
     ): array {
-        $start = $this->parseMonth($month);
-        $end = $start->copy()->endOfMonth();
+        $monthStart = $this->parseMonth($month);
+        $parsedFrom = $this->parseDate($fromDate);
+        $parsedTo = $this->parseDate($toDate);
+        $isCustomRange = $parsedFrom !== null || $parsedTo !== null;
+
+        if ($isCustomRange) {
+            $start = $parsedFrom ?? $parsedTo->copy()->startOfMonth();
+            $end = $parsedTo ?? $parsedFrom->copy()->endOfMonth();
+            if ($start->gt($end)) {
+                [$start, $end] = [$end, $start];
+            }
+            if ($start->diffInDays($end) > 366) {
+                $end = $start->copy()->addDays(366);
+            }
+            $monthLabel = $start->format('d M Y').' – '.$end->format('d M Y');
+        } else {
+            $start = $monthStart;
+            $end = $monthStart->copy()->endOfMonth();
+            $monthLabel = $start->format('F Y');
+        }
 
         $lateAfterNorm = $this->normalizeTime($lateAfter);
         $earlyOutNorm = $this->normalizeTime($earlyOutBefore);
@@ -159,14 +179,35 @@ class MonthlyReportBuilder
         }
 
         return [
-            'month' => $start->format('Y-m'),
-            'month_label' => $start->format('F Y'),
+            'month' => $monthStart->format('Y-m'),
+            'from_date' => $start->format('Y-m-d'),
+            'to_date' => $end->format('Y-m-d'),
+            'is_custom_range' => $isCustomRange,
+            'month_label' => $monthLabel,
             'period_label' => $start->format('d/m/Y').' - '.$end->format('d/m/Y'),
             'late_after' => $lateAfterNorm,
             'early_out_before' => $earlyOutNorm,
             'employees' => $employees,
             'pagination' => $pagination,
         ];
+    }
+
+    private function parseDate(?string $value): ?Carbon
+    {
+        if ($value === null) {
+            return null;
+        }
+        $trimmed = trim($value);
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $trimmed)) {
+            return null;
+        }
+        try {
+            $parsed = Carbon::createFromFormat('Y-m-d', $trimmed);
+
+            return $parsed && $parsed->format('Y-m-d') === $trimmed ? $parsed->startOfDay() : null;
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     private function parseMonth(string $month): Carbon
@@ -270,8 +311,7 @@ class MonthlyReportBuilder
         $lateDays = 0;
         $totalLateMins = 0;
 
-        for ($day = 1; $day <= $end->day; $day++) {
-            $date = $start->copy()->day($day);
+        for ($date = $start->copy(); $date->lte($end); $date->addDay()) {
             $isoDate = $date->format('Y-m-d');
             $row = $this->buildDayRow($date, $punchesByDate[$isoDate] ?? [], $lateAfterMins, $earlyOutMins);
 

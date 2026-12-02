@@ -20,6 +20,16 @@
         </label>
 
         <label class="toolbar-field">
+            <span>From date</span>
+            <input type="date" name="from_date" id="reportFromDate" value="{{ $fromDate }}" class="input" title="Optional start date (overrides Month)">
+        </label>
+
+        <label class="toolbar-field">
+            <span>To date</span>
+            <input type="date" name="to_date" id="reportToDate" value="{{ $toDate }}" class="input" title="Optional end date (overrides Month)">
+        </label>
+
+        <label class="toolbar-field">
             <span>Employee</span>
             <select name="user_id" id="reportEmployee" class="select">
                 <option value="" @selected($selectedUserId === '')>All employees ({{ count($employeeOptions) }})</option>
@@ -52,7 +62,25 @@
 
         <span class="spacer"></span>
 
-        <a href="{{ route('reports.export', ['month' => $selectedMonth, 'user_id' => $selectedUserId, 'late_after' => $lateAfter, 'early_out_before' => $earlyOutBefore, 'filtered' => 1]) }}"
+        @php
+            $exportParams = [
+                'month' => $selectedMonth,
+                'from_date' => $fromDate,
+                'to_date' => $toDate,
+                'user_id' => $selectedUserId,
+                'late_after' => $lateAfter,
+                'early_out_before' => $earlyOutBefore,
+                'filtered' => 1,
+            ];
+        @endphp
+
+        <a href="{{ route('reports.export', $exportParams + ['format' => 'csv']) }}"
+           class="btn btn-secondary">
+            <svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
+            Download CSV
+        </a>
+
+        <a href="{{ route('reports.export', $exportParams + ['format' => 'xlsx']) }}"
            class="btn btn-secondary">
             <svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
             Download Excel (.xlsx)
@@ -75,6 +103,8 @@
             @csrf
             <input type="hidden" name="filtered" value="1">
             <input type="hidden" name="month" value="{{ $selectedMonth }}">
+            <input type="hidden" name="from_date" value="{{ $fromDate }}">
+            <input type="hidden" name="to_date" value="{{ $toDate }}">
             <input type="hidden" name="user_id" value="{{ $selectedUserId }}">
             <input type="hidden" name="late_after" value="{{ $lateAfter }}">
             <input type="hidden" name="early_out_before" value="{{ $earlyOutBefore }}">
@@ -83,13 +113,8 @@
 
     @php
         $pg = $report['pagination'] ?? null;
-        $pageUrl = fn (int $p) => route('reports', [
-            'month' => $selectedMonth,
-            'user_id' => $selectedUserId,
-            'late_after' => $lateAfter,
-            'early_out_before' => $earlyOutBefore,
+        $pageUrl = fn (int $p) => route('reports', $exportParams + [
             'per_page' => $perPage,
-            'filtered' => 1,
             'page' => $p,
         ]);
     @endphp
@@ -186,12 +211,17 @@
     document.addEventListener('DOMContentLoaded', () => {
         const form = document.getElementById('reportFilterForm');
         const submitForm = () => form.submit();
+        const onMonthChange = () => {
+            document.getElementById('reportFromDate').value = '';
+            document.getElementById('reportToDate').value = '';
+            form.submit();
+        };
 
         if (window.jQuery && jQuery.fn.select2) {
-            jQuery('#reportMonth').select2({ width: '210px', dropdownAutoWidth: true }).on('change', submitForm);
+            jQuery('#reportMonth').select2({ width: '210px', dropdownAutoWidth: true }).on('change', onMonthChange);
             jQuery('#reportEmployee').select2({ width: '260px', dropdownAutoWidth: true }).on('change', submitForm);
         } else {
-            document.getElementById('reportMonth').addEventListener('change', submitForm);
+            document.getElementById('reportMonth').addEventListener('change', onMonthChange);
             document.getElementById('reportEmployee').addEventListener('change', submitForm);
         }
     });

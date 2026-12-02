@@ -154,5 +154,12 @@ class ApiPullTest extends TestCase
         $this->assertArrayNotHasKey('shift', $day0);
         $this->assertArrayNotHasKey('leave_type', $day0);
         $this->assertArrayNotHasKey('leave_amount', $day0);
+
+        // 4. Custom date range on summary endpoint
+        $rangeSum = $this->withHeader('Authorization', "Bearer {$plain}")
+            ->getJson('/api/attendance/summary?from=2026-10-01&to=2026-10-03&user_id=000207')
+            ->assertOk()
+            ->assertJsonPath('period', '01/10/2026 - 03/10/2026');
+        $this->assertCount(3, $rangeSum->json('data.0.days'));
     }
 }

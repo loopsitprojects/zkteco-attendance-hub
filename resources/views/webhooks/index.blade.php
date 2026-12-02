@@ -44,7 +44,7 @@
                             <th>Daily summary</th>
                             <td>
                                 <code>GET {{ url('/api/attendance/summary') }}</code>
-                                <div class="text-muted" style="font-size: 12px;">Optional: <code>?month=2026-12&amp;user_id=207&amp;late_after=09:30&amp;early_out_before=17:00</code></div>
+                                <div class="text-muted" style="font-size: 12px;">Optional: <code>?month=2026-12&amp;from=2026-12-01&amp;to=2026-12-15&amp;user_id=207&amp;late_after=09:30&amp;early_out_before=17:00</code></div>
                             </td>
                         </tr>
                         <tr>

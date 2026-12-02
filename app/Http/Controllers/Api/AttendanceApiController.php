@@ -154,8 +154,10 @@ class AttendanceApiController extends Controller
 
         $perPage = max(1, min(100, (int) $request->query('per_page', 50)));
         $page = max(1, (int) $request->query('page', 1));
+        $fromDate = $request->query('from', $request->query('from_date'));
+        $toDate = $request->query('to', $request->query('to_date'));
 
-        $report = $builder->build($month, $userId, $lateAfter, $earlyOutBefore, $page, $perPage);
+        $report = $builder->build($month, $userId, $lateAfter, $earlyOutBefore, $page, $perPage, $fromDate, $toDate);
 
         $data = array_map(fn ($emp) => [
             'user_id' => $emp['user_id'],
