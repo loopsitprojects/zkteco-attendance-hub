@@ -62,10 +62,7 @@
                     <small>{{ \App\Models\User::ROLES[$user->role] ?? $user->role }}</small>
                 </span>
             </a>
-            <form method="POST" action="{{ route('logout') }}">
-                @csrf
-                <button type="submit" class="btn btn-ghost btn-block">Sign out</button>
-            </form>
+            <button type="button" class="btn btn-ghost btn-block" onclick="document.getElementById('signOutDialog').showModal()">Sign out</button>
         </div>
     </aside>
     <div class="sidebar-backdrop" onclick="toggleSidebar(false)"></div>
@@ -119,6 +116,21 @@
         </main>
     </div>
 </div>
+
+<dialog id="signOutDialog" class="modal modal-sm" aria-labelledby="signOutTitle" onclick="if (event.target === this) this.close()">
+    <form method="POST" action="{{ route('logout') }}">
+        @csrf
+        <div class="modal-body">
+            <h2 id="signOutTitle" class="modal-title">Sign out?</h2>
+            <p class="text-muted" style="margin: 6px 0 0;">You'll need your email and password to sign in again.</p>
+        </div>
+        <div class="modal-foot">
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()" autofocus>Cancel</button>
+            <button type="submit" class="btn btn-primary">Sign out</button>
+        </div>
+    </form>
+</dialog>
 
 <script>
     window.App = {

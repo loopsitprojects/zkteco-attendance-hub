@@ -353,6 +353,8 @@ td .password-wrap { width: auto; }
 .modal-body { padding: 18px 20px; }
 .modal-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--surface-2); }
 .modal-foot .spacer { flex: 1; }
+.modal-sm { width: min(400px, calc(100vw - 32px)); }
+.modal-title { font-size: 17px; margin: 0; }
 .edit-day-current { padding: 10px 12px; margin-bottom: 16px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: 13px; line-height: 1.9; }
 .edit-day-times { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 .badge-xs { padding: 1px 7px; font-size: 11px; margin-left: 4px; vertical-align: middle; }
