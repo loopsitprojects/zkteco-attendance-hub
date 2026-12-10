@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Webhook;
+use App\Services\ActivityLog;
 use App\Services\AttendanceStore;
 use App\Services\MonthlyReportBuilder;
 use App\Services\WebhookDispatcher;
@@ -56,7 +57,12 @@ class ReportController extends Controller
             ? "{$report['from_date']}_to_{$report['to_date']}"
             : $report['month'];
 
-        if (strtolower((string) $request->query('format', 'xlsx')) === 'csv') {
+        $format = strtolower((string) $request->query('format', 'xlsx')) === 'csv' ? 'csv' : 'xlsx';
+        $who = $userId !== null ? ($report['employees'][0]['name'] ?? $userId)." (#{$userId})" : 'all employees';
+        ActivityLog::record('export', 'report.exported', "Downloaded the monthly report for {$report['month_label']}, {$who}, as ".strtoupper($format),
+            ['period' => $report['period_label'], 'employee' => $who, 'format' => $format]);
+
+        if ($format === 'csv') {
             $filename = "summarized_attendance_{$periodSlug}_{$slug}.csv";
 
             return response()->streamDownload(function () use ($report) {
@@ -125,6 +131,8 @@ class ReportController extends Controller
         }
 
         $webhooks->dispatch('attendance.report', $records);
+        ActivityLog::record('webhooks', 'report.pushed', sprintf('Pushed the monthly report for %s (%s rows) to %d webhook(s)', $report['month_label'], number_format(count($records)), $subscribed->count()),
+            ['period' => $report['period_label'], 'rows' => count($records), 'webhooks' => $subscribed->pluck('name')->all()]);
 
         return back()->with('success', sprintf(
             'Pushed %s daily report rows (%s) to %d webhook(s).',

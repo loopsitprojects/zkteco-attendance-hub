@@ -4,6 +4,7 @@
 @section('subtitle', number_format($totalRecords).' punches saved from the terminal')
 
 @section('content')
+@php $canEdit = auth()->user()->isAdmin(); @endphp
 <div class="card">
     <div class="toolbar">
         <input type="search" id="attSearch" class="input input-search" placeholder="Search name, user ID, date, method…" aria-label="Search attendance">
@@ -43,6 +44,9 @@
             <option value="all">All rows</option>
         </select>
 
+        @if ($canEdit)
+            <button class="btn btn-secondary" onclick="openEditDay(document.getElementById('empFilter').value, document.getElementById('dateFilter').value)">Edit In / Out times</button>
+        @endif
         <button class="btn btn-primary" id="btnExportFiltered" onclick="exportFilteredCSV()" disabled>Export filtered CSV</button>
     </div>
 
@@ -56,10 +60,11 @@
                     <th class="sortable" onclick="sortAttendance('status')">State <span id="sort-status"></span></th>
                     <th class="sortable" onclick="sortAttendance('method')">Method <span id="sort-method"></span></th>
                     <th class="sortable" onclick="sortAttendance('timestamp')">Date &amp; time <span id="sort-timestamp"></span></th>
+                    @if ($canEdit)<th><span class="sr-only">Edit</span></th>@endif
                 </tr>
             </thead>
             <tbody id="attBody">
-                <tr><td colspan="6" class="empty">Loading attendance…</td></tr>
+                <tr><td colspan="{{ $canEdit ? 7 : 6 }}" class="empty">Loading attendance…</td></tr>
             </tbody>
         </table>
     </div>
@@ -69,10 +74,16 @@
         <div class="pages" id="attPagination"></div>
     </div>
 </div>
+
+@if ($canEdit)
+    @include('attendance._edit_day')
+@endif
 @endsection
 
 @push('scripts')
 <script>
+    const canEdit = @json($canEdit);
+    const attCols = canEdit ? 7 : 6;
     let rawAttendance = [];
     let filteredAttendance = [];
     let attStateFilter = 'ALL';
@@ -91,7 +102,7 @@
             filteredAttendance = [...rawAttendance];
             renderAttendance();
         } catch (err) {
-            document.getElementById('attBody').innerHTML = `<tr><td colspan="6" class="empty">Could not load attendance: ${escapeHtml(err.message)}</td></tr>`;
+            document.getElementById('attBody').innerHTML = `<tr><td colspan="${attCols}" class="empty">Could not load attendance: ${escapeHtml(err.message)}</td></tr>`;
         }
     });
 
@@ -211,7 +222,7 @@
 
         const total = filteredAttendance.length;
         if (total === 0) {
-            tbody.innerHTML = '<tr><td colspan="6" class="empty">No attendance records match these filters.</td></tr>';
+            tbody.innerHTML = '<tr><td colspan="${attCols}" class="empty">No attendance records match these filters.</td></tr>';
             document.getElementById('attCountInfo').textContent = 'Showing 0 records';
             document.getElementById('attPagination').innerHTML = '';
             return;
@@ -227,6 +238,7 @@
                 <td>${stateBadge(item.status)}</td>
                 <td>${methodLabel(item.method)}</td>
                 <td><code>${escapeHtml(item.timestamp)}</code></td>
+                ${canEdit ? `<td><button type="button" class="link-btn" onclick="openEditDay(${escapeHtml(JSON.stringify(item.user_id))}, '${item.timestamp.slice(0, 10)}')">Edit day</button></td>` : ''}
             </tr>`).join('');
 
         document.getElementById('attCountInfo').textContent =

@@ -14,6 +14,9 @@ class MonthlyReportBuilder
 
     public const DEFAULT_EARLY_OUT_BEFORE = '17:00';
 
+    /** @var array<string, array<string, true>> user_id => [Y-m-d => true] for days with a manual punch */
+    private array $manualDays = [];
+
     /**
      * All employees enrolled on the terminal or present in saved attendance logs, sorted by name.
      *
@@ -234,7 +237,7 @@ class MonthlyReportBuilder
         }
 
         $query = DB::table('attendance_logs')
-            ->select(['user_id', 'punch_time'])
+            ->select(['user_id', 'punch_time', 'source'])
             ->whereBetween('punch_time', [
                 $start->format('Y-m-d 00:00:00'),
                 $end->format('Y-m-d 23:59:59'),
@@ -243,11 +246,15 @@ class MonthlyReportBuilder
             ->orderBy('punch_time');
 
         $grouped = [];
+        $this->manualDays = [];
         foreach ($query->get() as $row) {
             $ts = (string) $row->punch_time;
             $date = substr($ts, 0, 10);
             $time = substr($ts, 11, 5);
             $grouped[(string) $row->user_id][$date][] = $time;
+            if ($row->source === 'manual') {
+                $this->manualDays[(string) $row->user_id][$date] = true;
+            }
         }
 
         return $grouped;
@@ -314,6 +321,8 @@ class MonthlyReportBuilder
         for ($date = $start->copy(); $date->lte($end); $date->addDay()) {
             $isoDate = $date->format('Y-m-d');
             $row = $this->buildDayRow($date, $punchesByDate[$isoDate] ?? [], $lateAfterMins, $earlyOutMins);
+            $row['iso_date'] = $isoDate;
+            $row['edited'] = isset($this->manualDays[$userId][$isoDate]);
 
             if ($row['pr_ab'] === 'Pr') {
                 $present++;

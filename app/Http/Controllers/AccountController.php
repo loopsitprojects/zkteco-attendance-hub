@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ActivityLog;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rules\Password;
 
@@ -20,6 +21,7 @@ class AccountController extends Controller
         ]);
 
         $request->user()->update(['password' => $data['password']]);
+        ActivityLog::record('users', 'account.password', 'Changed their own password');
 
         return back()->with('success', 'Your password has been changed.');
     }

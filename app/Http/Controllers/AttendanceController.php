@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ActivityLog;
 use App\Services\MonthlyReportBuilder;
 use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -46,6 +47,7 @@ class AttendanceController extends Controller
     public function export(): StreamedResponse
     {
         $filename = 'zkteco_attendance_export_'.now()->format('Ymd_His').'.csv';
+        ActivityLog::record('export', 'attendance.exported', 'Downloaded all attendance punches as CSV');
 
         return response()->streamDownload(function () {
             $fp = fopen('php://output', 'w');

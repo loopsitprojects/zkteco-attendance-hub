@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ActivityLog;
 use App\Services\AttendanceStore;
 use App\Services\Terminal;
 use App\Services\WebhookDispatcher;
+use Carbon\CarbonInterface;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -101,6 +103,10 @@ class AdmsController extends Controller
             }
             if ($changed !== []) {
                 $this->webhooks->dispatchAfterResponse('employee.updated', $changed);
+                $names = array_map(fn ($e) => ($e['employee_name'] ?: 'No name')." (#{$e['user_id']})", $changed);
+                ActivityLog::record('device', 'terminal.employees',
+                    sprintf('Terminal %s reported %d new or changed employee(s): %s', $sn, count($changed), implode(', ', array_slice($names, 0, 10)).(count($names) > 10 ? '…' : '')),
+                    ['employees' => $names], user: false);
             }
 
             return $this->text('OK: '.max($count, count($lines)));
@@ -132,6 +138,12 @@ class AdmsController extends Controller
         $sn = trim((string) $request->query('SN'));
         if ($sn === '' || ! in_array($sn, $this->terminal->pushSerials(), true)) {
             Log::warning('Push from an unknown terminal was refused', ['sn' => $sn, 'ip' => $request->ip()]);
+            // A refused terminal retries every few seconds: record it once an hour
+            if (Cache::add('adms-refused:'.sha1($sn.'|'.$request->ip()), 1, 3600)) {
+                ActivityLog::record('device', 'terminal.refused',
+                    'Refused a terminal that is not on the allowed list (serial '.($sn !== '' ? $sn : 'missing').')',
+                    ['serial' => $sn, 'ip' => $request->ip()], user: false);
+            }
             abort(response('Unknown device', 403, ['Content-Type' => 'text/plain']));
         }
 
@@ -144,6 +156,12 @@ class AdmsController extends Controller
         // Saving on every 10-second check-in is wasteful; once a minute is plenty.
         if (! Cache::add("adms-seen:{$sn}", 1, 60) && ! $request->has('INFO')) {
             return;
+        }
+        $lastSeen = (int) ($this->store->deviceState()['push_last_seen'] ?? 0);
+        if (time() - $lastSeen > 600) {
+            ActivityLog::record('device', 'terminal.online',
+                $lastSeen ? "Terminal {$sn} is back online after ".now()->subSeconds(time() - $lastSeen)->diffForHumans(syntax: CarbonInterface::DIFF_ABSOLUTE).' without contact' : "Terminal {$sn} connected for the first time",
+                ['serial' => $sn, 'last_contact' => $lastSeen ? date('Y-m-d H:i:s', $lastSeen) : null], user: false);
         }
         $values = ['push_last_seen' => time(), 'serialNumber' => $sn];
 

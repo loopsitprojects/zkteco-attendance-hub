@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ActivityLog;
 use App\Services\AttendanceStore;
 use App\Services\DeviceSync;
 use App\Services\Terminal;
@@ -61,6 +62,7 @@ class DeviceController extends Controller
         return $this->withTerminal($terminal, function ($zk) {
             $serverTime = now()->format('Y-m-d H:i:s');
             $zk->setTime($serverTime);
+            ActivityLog::record('device', 'device.time', "Set the terminal clock to the server time ({$serverTime})");
 
             return ['success' => true, 'time' => $serverTime];
         });
@@ -70,6 +72,7 @@ class DeviceController extends Controller
     {
         return $this->withTerminal($terminal, function ($zk) {
             $zk->testVoice(0);
+            ActivityLog::record('device', 'device.voice', 'Played the speaker test on the terminal');
 
             return ['success' => true, 'message' => 'Voice test sent. Listen for the prompt on the terminal.'];
         });
@@ -85,6 +88,7 @@ class DeviceController extends Controller
             return response()->json(['success' => false, 'message' => 'Failed to connect to the terminal.']);
         }
         $zk->restart();
+        ActivityLog::record('device', 'device.restart', 'Restarted the terminal');
         $zk->disconnect();
 
         return response()->json(['success' => true, 'message' => 'Restart command sent. The terminal is rebooting.']);

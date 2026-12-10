@@ -1,7 +1,9 @@
 <?php
 
 use App\Http\Controllers\AccountController;
+use App\Http\Controllers\ActivityController;
 use App\Http\Controllers\AttendanceController;
+use App\Http\Controllers\AttendanceEditController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DeviceController;
@@ -42,6 +44,12 @@ Route::middleware('auth')->group(function () {
         Route::post('/device/voice', [DeviceController::class, 'testVoice'])->name('device.voice');
         Route::post('/device/restart', [DeviceController::class, 'restart'])->name('device.restart');
         Route::post('/reports/push', [ReportController::class, 'push'])->name('reports.push');
+
+        Route::get('/attendance/day', [AttendanceEditController::class, 'show'])->name('attendance.day');
+        Route::put('/attendance/day', [AttendanceEditController::class, 'update'])->name('attendance.day.update');
+
+        Route::get('/activity', [ActivityController::class, 'index'])->name('activity');
+        Route::get('/activity/export', [ActivityController::class, 'export'])->name('activity.export');
 
         Route::get('/settings', [SettingsController::class, 'edit'])->name('settings');
         Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');

@@ -17,9 +17,9 @@ function stateBadge(state) {
 }
 
 function methodLabel(method) {
-    return method === 'Fingerprint'
-        ? '<span class="badge badge-neutral">👆 Fingerprint</span>'
-        : `<span class="text-muted">${escapeHtml(method || 'Unknown')}</span>`;
+    if (method === 'Fingerprint') return '<span class="badge badge-neutral">👆 Fingerprint</span>';
+    if (method === 'Manual') return '<span class="badge badge-admin" title="Entered by an administrator">✎ Manual</span>';
+    return `<span class="text-muted">${escapeHtml(method || 'Unknown')}</span>`;
 }
 
 function toggleSidebar(open) {

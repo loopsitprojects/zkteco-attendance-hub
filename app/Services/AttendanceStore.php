@@ -137,6 +137,10 @@ class AttendanceStore
      */
     public function saveLogs(array $logs, array $names, ?array &$inserted = null): array
     {
+        $suppressed = $this->suppressedPunchKeys(array_map(fn ($l) => (string) $l[3], $logs));
+        if ($suppressed) {
+            $logs = array_values(array_filter($logs, fn ($l) => ! isset($suppressed[$l[1].'|'.$l[3]])));
+        }
         $existing = $this->existingPunchKeys(array_map(fn ($l) => (string) $l[3], $logs));
 
         $byUserDate = [];
@@ -209,6 +213,9 @@ class AttendanceStore
     /** Inserts or updates one punch and returns its row id, which stays stable across re-syncs. */
     public function savePunch(string $userId, ?string $name, string $state, string $method, int $status, int $punch, string $time, string $source): int
     {
+        if (isset($this->suppressedPunchKeys([$time])[$userId.'|'.$time])) {
+            return 0;   // an administrator removed this punch by hand
+        }
         $this->bulkUpsert('attendance_logs',
             ['user_id', 'employee_name', 'punch_state', 'verify_type', 'raw_status', 'raw_punch', 'punch_time', 'source', 'created_at'],
             [[$userId, $name, $state, $method, $status, $punch, $time, $source, now()->format('Y-m-d H:i:s')]],
@@ -229,6 +236,10 @@ class AttendanceStore
      */
     public function savePushedPunches(array $punches, ?array &$inserted = null): int
     {
+        $suppressed = $this->suppressedPunchKeys(array_map(fn ($p) => (string) $p[1], $punches));
+        if ($suppressed) {
+            $punches = array_values(array_filter($punches, fn ($p) => ! isset($suppressed[$p[0].'|'.$p[1]])));
+        }
         if (! $punches) {
             $inserted = [];
 
@@ -307,6 +318,104 @@ class AttendanceStore
         return $existing;
     }
 
+    /**
+     * "user_id|punch_time" of punches an administrator removed by hand.
+     *
+     * @param  list<string>  $times
+     * @return array<string, true>
+     */
+    public function suppressedPunchKeys(array $times): array
+    {
+        if ($times === []) {
+            return [];
+        }
+        $keys = [];
+        foreach (array_chunk(array_values(array_unique($times)), 500) as $chunk) {
+            foreach (DB::table('suppressed_punches')->whereIn('punch_time', $chunk)->get(['user_id', 'punch_time']) as $row) {
+                $keys[$row->user_id.'|'.$row->punch_time] = true;
+            }
+        }
+
+        return $keys;
+    }
+
+    /**
+     * One person's punches on one day, oldest first.
+     *
+     * @return list<array{id: int, time: string, source: string, method: string}>
+     */
+    public function dayPunches(string $userId, string $date): array
+    {
+        return DB::table('attendance_logs')
+            ->where('user_id', $userId)
+            ->whereBetween('punch_time', ["{$date} 00:00:00", "{$date} 23:59:59"])
+            ->orderBy('punch_time')
+            ->get(['id', 'punch_time', 'source', 'verify_type'])
+            ->map(fn ($r) => [
+                'id' => (int) $r->id,
+                'time' => (string) $r->punch_time,
+                'source' => (string) $r->source,
+                'method' => (string) ($r->verify_type ?: 'Unknown'),
+            ])->all();
+    }
+
+    /**
+     * Sets a person's punches for one day to exactly $times ("HH:MM", ascending).
+     * Punches already in one of those minutes are kept as they are; other punches are
+     * removed, and the terminal's are remembered so a later sync can't bring them
+     * back. New times are saved as manual punches. Returns the times before and after.
+     *
+     * @param  list<string>  $times
+     * @return array{before: list<string>, after: list<string>}
+     */
+    public function replaceDay(string $userId, string $date, array $times): array
+    {
+        return DB::transaction(function () use ($userId, $date, $times) {
+            $current = $this->dayPunches($userId, $date);
+            $before = array_map(fn ($p) => substr($p['time'], 11, 5), $current);
+            $now = now()->format('Y-m-d H:i:s');
+
+            // A punch already in a wanted minute stays exactly as recorded (seconds included)
+            $missing = array_flip($times);
+            foreach ($current as $p) {
+                $minute = substr($p['time'], 11, 5);
+                if (isset($missing[$minute])) {
+                    unset($missing[$minute]);
+
+                    continue;
+                }
+                DB::table('attendance_logs')->where('id', $p['id'])->delete();
+                if ($p['source'] !== 'manual') {
+                    DB::table('suppressed_punches')->insertOrIgnore(['user_id' => $userId, 'punch_time' => $p['time'], 'created_at' => $now]);
+                }
+            }
+
+            $name = $this->employeeNames()[$userId] ?? null;
+            foreach (array_keys($missing) as $minute) {
+                $time = "{$date} {$minute}:00";
+                DB::table('suppressed_punches')->where('user_id', $userId)->where('punch_time', $time)->delete();
+                DB::table('attendance_logs')->insert([
+                    'user_id' => $userId,
+                    'employee_name' => $name,
+                    'punch_state' => 'CHECK IN',
+                    'verify_type' => 'Manual',
+                    'raw_status' => null,
+                    'raw_punch' => null,
+                    'punch_time' => $time,
+                    'source' => 'manual',
+                    'created_at' => $now,
+                ]);
+            }
+
+            $this->relabelDays([$userId => [$date => true]]);
+
+            return [
+                'before' => $before,
+                'after' => array_map(fn ($p) => substr($p['time'], 11, 5), $this->dayPunches($userId, $date)),
+            ];
+        });
+    }
+
     /** First punch of each listed person-day is a Check In, the rest are Check Outs. */
     public function relabelDays(array $days): void
     {
@@ -358,9 +467,9 @@ class AttendanceStore
         ];
     }
 
-    private const LOG_UPDATES ="employee_name = COALESCE(VALUES(employee_name), attendance_logs.employee_name),
+    private const LOG_UPDATES = 'employee_name = COALESCE(VALUES(employee_name), attendance_logs.employee_name),
         punch_state = VALUES(punch_state), verify_type = VALUES(verify_type),
-        raw_status = VALUES(raw_status), raw_punch = VALUES(raw_punch)";
+        raw_status = VALUES(raw_status), raw_punch = VALUES(raw_punch)';
 
     /** INSERT ... ON DUPLICATE KEY UPDATE in chunks; VALUES(col) is the incoming value (works on MySQL and MariaDB). */
     private function bulkUpsert(string $table, array $columns, array $rows, string $updates): void

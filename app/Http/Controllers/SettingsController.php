@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\ActivityLog;
 use App\Services\AttendanceStore;
 use App\Services\Terminal;
 use Illuminate\Http\Request;
@@ -39,11 +40,21 @@ class SettingsController extends Controller
         $values['mode'] = $extra['mode'];
         $values['push_serials'] = implode(',', array_filter(array_map('trim', preg_split('/[\s,]+/', (string) ($extra['push_serials'] ?? '')))));
 
+        $before = $terminal->settings();
+
         // Saved device details describe the old terminal if the address changed
         if ($terminal->saveSettings($values)) {
             $store->clearDeviceState();
         }
         Cache::forget('device-status');
+
+        $changes = ActivityLog::changes($before, $values);
+        if (isset($changes['comm_key'])) {
+            $changes['comm_key'] = 'changed';   // a password: never stored in the log
+        }
+        if ($changes) {
+            ActivityLog::record('settings', 'settings.updated', 'Changed the terminal connection: '.implode(', ', array_keys($changes)), $changes);
+        }
 
         return redirect()->route('settings')->with('success', 'Connection settings saved. The website, listener and scheduled sync now use them.');
     }
@@ -57,6 +68,9 @@ class SettingsController extends Controller
         $t0 = microtime(true);
         $zk = $terminal->connect($s);
         $latencyMs = (int) round((microtime(true) - $t0) * 1000);
+
+        ActivityLog::record('device', 'device.test', ($zk ? 'Connection test succeeded' : 'Connection test failed')." for {$s['ip']}:{$s['port']} (".strtoupper($s['protocol']).')',
+            ['ip' => $s['ip'], 'port' => $s['port'], 'protocol' => $s['protocol'], 'latency_ms' => $latencyMs]);
 
         if (! $zk) {
             return response()->json([

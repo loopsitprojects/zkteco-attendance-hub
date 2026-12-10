@@ -17,8 +17,36 @@ class DeviceSync
         private WebhookDispatcher $webhooks,
     ) {}
 
-    /** @return array{ok: bool, error?: string, employees?: int, logs?: int} */
+    /**
+     * Runs a full download and records it in the activity log. Scheduled syncs that
+     * found nothing new are not recorded, so the log isn't filled with routine runs.
+     *
+     * @return array{ok: bool, error?: string, employees?: int, logs?: int, new_logs?: int, changed_employees?: int}
+     */
     public function run(): array
+    {
+        $result = $this->download();
+        if (($result['error'] ?? null) === 'push') {
+            return $result;
+        }
+
+        $byPerson = auth()->check();
+        $who = $byPerson ? 'Synced from the terminal' : 'Scheduled sync from the terminal';
+        if (! $result['ok']) {
+            ActivityLog::record('device', 'device.sync_failed',
+                "{$who} failed: ".($result['error'] === 'offline' ? 'the terminal did not answer' : 'the download was incomplete').'. Nothing was saved.',
+                ['reason' => $result['error']]);
+        } elseif ($byPerson || $result['new_logs'] > 0 || $result['changed_employees'] > 0) {
+            ActivityLog::record('device', 'device.sync',
+                sprintf('%s: %s new punches, %s new or changed employees', $who, number_format($result['new_logs']), number_format($result['changed_employees'])),
+                ['employees_checked' => $result['employees'], 'punches_checked' => $result['logs'], 'new_punches' => $result['new_logs'], 'changed_employees' => $result['changed_employees']]);
+        }
+
+        return $result;
+    }
+
+    /** @return array{ok: bool, error?: string, employees?: int, logs?: int, new_logs?: int, changed_employees?: int} */
+    private function download(): array
     {
         if ($this->terminal->isPush()) {
             return ['ok' => false, 'error' => 'push'];
@@ -71,7 +99,7 @@ class DeviceSync
             );
         }
 
-        return ['ok' => true, 'employees' => count($users), 'logs' => count($logs)];
+        return ['ok' => true, 'employees' => count($users), 'logs' => count($logs), 'new_logs' => count($insertedLogs), 'changed_employees' => count($changedEmployees)];
     }
 
     /**

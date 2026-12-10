@@ -8,11 +8,15 @@ It saves every punch to MySQL, shows live scans as they happen, and exports filt
 | Page | Who | What |
 |---|---|---|
 | Overview | everyone | Terminal status, today's numbers, memory use, live punch feed |
-| Attendance | everyone | All punches with search, Check in/out, employee, month and date filters, sorting, paging, CSV export |
+| Attendance | everyone (editing: admins) | All punches with search, Check in/out, employee, month and date filters, sorting, paging, CSV export. Admins can edit a day's In / Out times |
+| Monthly Report | everyone (editing: admins) | Per-employee In, Out, In 2, Out 2 and lateness per day. Admins click **Edit** on a day to correct its times |
 | Employees | everyone | People enrolled on the terminal |
 | Device | everyone (controls: admins) | Hardware details, storage, clock sync, speaker test, reboot |
 | Connection | admins | Terminal IP, port, protocol, timeout, comm key, connection test |
+| Activity Log | admins | Who did what and when: sign-ins, time edits, exports, settings, logins, webhooks, syncs and terminal events. Filter and export to CSV |
 | Logins | admins | Create, change and delete website logins |
+
+**Manual In / Out times.** An edit needs a reason and is saved in the Activity Log with the times before and after. New times are stored as *manual* punches, and the day shows an **Edited** badge in the report. A terminal punch that was removed or moved is remembered, so a later sync or re-upload from the terminal never brings it back.
 
 - **Administrators** can sync, change settings, control the terminal and manage logins.
 - **Viewers** can view and export only.

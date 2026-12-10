@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\User;
+use App\Services\ActivityLog;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rules\Password;
@@ -40,6 +41,9 @@ class CreateUser extends Command
 
         $user = User::updateOrCreate(['email' => $email], ['name' => $name, 'role' => $role, 'password' => $password]);
         $this->info(($user->wasRecentlyCreated ? 'Created' : 'Updated')." {$role} login for {$email}.");
+        ActivityLog::record('users', $user->wasRecentlyCreated ? 'user.created' : 'user.updated',
+            ($user->wasRecentlyCreated ? 'Created' : 'Reset the password and role of')." the login {$email} from the server command line ({$role})",
+            ['email' => $email, 'role' => $role], "user:{$user->id}", false);
 
         return self::SUCCESS;
     }

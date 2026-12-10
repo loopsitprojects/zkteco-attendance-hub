@@ -195,8 +195,8 @@ class ListenDevice extends Command
                 ->where('punch_time', $time)
                 ->exists();
             $state = $store->liveState($userId, $time, $punch);
-            $store->savePunch($userId, $name, $state, $method, $status, $punch, $time, 'live');
-            if ($isNew) {
+            $saved = $store->savePunch($userId, $name, $state, $method, $status, $punch, $time, 'live');
+            if ($isNew && $saved > 0) {
                 $this->webhooks->dispatch('punch.received', [[
                     'user_id' => $userId,
                     'employee_name' => $name,

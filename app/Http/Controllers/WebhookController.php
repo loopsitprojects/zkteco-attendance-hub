@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\ApiToken;
 use App\Models\Webhook;
+use App\Services\ActivityLog;
 use App\Services\AttendanceStore;
 use App\Services\WebhookDispatcher;
 use Illuminate\Http\Request;
@@ -29,6 +30,8 @@ class WebhookController extends Controller
     {
         $data = $this->validated($request);
         $webhook = Webhook::create($data);
+        ActivityLog::record('webhooks', 'webhook.created', "Created the webhook \"{$webhook->name}\" ({$webhook->url})",
+            ['url' => $webhook->url, 'events' => $data['events'], 'active' => $data['active']], "webhook:{$webhook->id}");
 
         return back()->with('success', "Webhook \"{$webhook->name}\" created.");
     }
@@ -36,7 +39,16 @@ class WebhookController extends Controller
     public function update(Request $request, Webhook $webhook)
     {
         $data = $this->validated($request);
+        $before = $webhook->only(['name', 'url', 'events', 'fields', 'active']);
         $webhook->update($data);
+
+        $changes = ActivityLog::changes($before, array_intersect_key($data, $before));
+        if ($webhook->wasChanged('secret')) {
+            $changes['secret'] = 'changed';   // a password: never stored in the log
+        }
+        if ($changes) {
+            ActivityLog::record('webhooks', 'webhook.updated', "Changed the webhook \"{$webhook->name}\": ".implode(', ', array_keys($changes)), $changes, "webhook:{$webhook->id}");
+        }
 
         return back()->with('success', "Saved changes for webhook \"{$webhook->name}\".");
     }
@@ -45,6 +57,8 @@ class WebhookController extends Controller
     {
         $serial = $store->deviceState()['serialNumber'] ?? null;
         $delivery = $dispatcher->sendTest($webhook, $serial);
+        ActivityLog::record('webhooks', 'webhook.tested', "Sent a test to the webhook \"{$webhook->name}\": ".($delivery->success ? "HTTP {$delivery->status_code}" : 'failed'),
+            ['status_code' => $delivery->status_code, 'error' => $delivery->error, 'duration_ms' => $delivery->duration_ms], "webhook:{$webhook->id}");
 
         return response()->json([
             'success' => $delivery->success,
@@ -60,6 +74,7 @@ class WebhookController extends Controller
     {
         $name = $webhook->name;
         $webhook->delete();
+        ActivityLog::record('webhooks', 'webhook.deleted', "Deleted the webhook \"{$name}\"", ['url' => $webhook->url], "webhook:{$webhook->id}");
 
         return back()->with('success', "Deleted webhook \"{$name}\".");
     }
@@ -71,6 +86,7 @@ class WebhookController extends Controller
         ]);
 
         [$token, $plain] = ApiToken::issue($data['token_name']);
+        ActivityLog::record('webhooks', 'api_token.created', "Created the API token \"{$token->name}\"", subject: "api_token:{$token->id}");
 
         return back()
             ->with('success', "API token \"{$token->name}\" created. Copy it now — it will not be shown again.")
@@ -81,6 +97,7 @@ class WebhookController extends Controller
     {
         $name = $token->name;
         $token->delete();
+        ActivityLog::record('webhooks', 'api_token.revoked', "Revoked the API token \"{$name}\"", subject: "api_token:{$token->id}");
 
         return back()->with('success', "Revoked API token \"{$name}\".");
     }

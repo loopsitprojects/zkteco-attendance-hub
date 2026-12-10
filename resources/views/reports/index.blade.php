@@ -4,6 +4,7 @@
 @section('subtitle', 'Summarized attendance report for '.$report['month_label'])
 
 @section('content')
+@php $canEdit = auth()->user()->isAdmin(); @endphp
 <div class="card no-print">
     <form method="GET" action="{{ route('reports') }}" class="toolbar report-toolbar" id="reportFilterForm">
         <input type="hidden" name="filtered" value="1">
@@ -157,12 +158,13 @@
                             <th class="col-center">In 2</th>
                             <th class="col-center">Out 2</th>
                             <th class="col-center">Late</th>
+                            @if ($canEdit)<th class="col-center no-print"><span class="sr-only">Edit</span></th>@endif
                         </tr>
                     </thead>
                     <tbody>
                         @foreach ($emp['rows'] as $row)
                             <tr class="{{ $row['is_weekend'] ? 'row-weekend' : '' }}">
-                                <td><code>{{ $row['date'] }}</code></td>
+                                <td><code>{{ $row['date'] }}</code>@if ($row['edited']) <span class="badge badge-admin badge-xs" title="Changed by hand. See the activity log.">Edited</span>@endif</td>
                                 <td>{{ $row['day'] }}</td>
                                 <td class="col-center">
                                     @if ($row['pr_ab'] === 'Pr')
@@ -178,6 +180,11 @@
                                 <td class="col-center {{ $row['in_2'] === '00:00' ? 'text-faint' : '' }}"><code>{{ $row['in_2'] }}</code></td>
                                 <td class="col-center {{ $row['out_2'] === '00:00' ? 'text-faint' : '' }}"><code>{{ $row['out_2'] }}</code></td>
                                 <td class="col-center {{ $row['late_minutes'] > 0 ? 'status-late' : 'text-faint' }}"><code>{{ $row['late'] }}</code></td>
+                                @if ($canEdit)
+                                    <td class="col-center no-print">
+                                        <button type="button" class="link-btn" onclick="openEditDay(@js($emp['user_id']), @js($row['iso_date']))" aria-label="Edit In and Out times for {{ $row['date'] }}">Edit</button>
+                                    </td>
+                                @endif
                             </tr>
                         @endforeach
                     </tbody>
@@ -191,6 +198,7 @@
                             <td class="col-center text-faint">-</td>
                             <td class="col-center"><strong>{{ $emp['late_days'] }} Late</strong></td>
                             <td class="col-center {{ $emp['total_late_minutes'] > 0 ? 'status-late' : '' }}"><strong><code>{{ $emp['total_late'] }}</code></strong></td>
+                            @if ($canEdit)<td class="no-print"></td>@endif
                         </tr>
                     </tfoot>
                 </table>
@@ -203,6 +211,10 @@
             @include('reports._pagination', ['pg' => $pg, 'pageUrl' => $pageUrl])
         </div>
     @endif
+@endif
+
+@if ($canEdit)
+    @include('attendance._edit_day')
 @endif
 @endsection
 
