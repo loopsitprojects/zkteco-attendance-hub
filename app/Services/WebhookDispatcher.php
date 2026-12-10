@@ -86,6 +86,13 @@ class WebhookDispatcher
     public function sendTest(Webhook $webhook, ?string $deviceSerial = null): WebhookDelivery
     {
         $event = ($webhook->events ?? [])[0] ?? 'punch.received';
+        $editFields = $event === 'attendance.edited' ? [
+            'source' => 'manual',
+            'punch_times' => ['09:30', '16:53'],
+            'previous' => ['in' => '09:45', 'out' => '16:53', 'in_2' => '', 'out_2' => ''],
+            'reason' => 'Test: forgot to punch in',
+            'edited_by' => 'Test Administrator',
+        ] : [];
         $sample = $event === 'employee.updated'
             ? [[
                 'user_id' => '000207',
@@ -114,6 +121,10 @@ class WebhookDispatcher
                 'source' => 'test',
                 'device_serial' => $deviceSerial ?: 'TEST_SERIAL',
             ]];
+        if ($editFields) {
+            $sample[0] = $editFields + $sample[0];
+            unset($sample[0]['punch_state'], $sample[0]['punch_time'], $sample[0]['raw_status'], $sample[0]['raw_punch'], $sample[0]['verify_type']);
+        }
 
         return $this->deliver($webhook, $event, $sample);
     }

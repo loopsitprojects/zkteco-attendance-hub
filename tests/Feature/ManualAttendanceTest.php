@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Models\Webhook;
 use App\Services\AttendanceStore;
 use App\Services\MonthlyReportBuilder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /** Administrators changing a person's In / Out times by hand. */
@@ -103,6 +105,35 @@ class ManualAttendanceTest extends TestCase
             ->assertJsonPath('fields.in', '09:45')
             ->assertJsonPath('fields.out', '17:10')
             ->assertJsonPath('punches.0.source', 'push');
+    }
+
+    public function test_integrations_receive_the_corrected_day(): void
+    {
+        Http::fake(['https://payroll.example.com/*' => Http::response(['ok' => true])]);
+        Webhook::create([
+            'name' => 'Payroll', 'url' => 'https://payroll.example.com/hook', 'active' => true, 'events' => ['attendance.edited'],
+            'fields' => ['user_id', 'date', 'pr_ab', 'in', 'out', 'late', 'punch_times', 'previous', 'reason', 'edited_by'],
+        ]);
+        Webhook::create([
+            'name' => 'Punches only', 'url' => 'https://payroll.example.com/punches', 'active' => true, 'events' => ['punch.received'], 'fields' => ['user_id'],
+        ]);
+
+        $this->edit(['in' => '09:00', 'out' => '17:10']);
+
+        Http::assertSentCount(1);
+        Http::assertSent(function ($request) {
+            $body = $request->data();
+            $day = $body['data'][0];
+
+            return $request->url() === 'https://payroll.example.com/hook'
+                && $body['event'] === 'attendance.edited'
+                && $day == [
+                    'user_id' => '5501', 'date' => '01/12/2026', 'pr_ab' => 'Pr', 'in' => '09:00', 'out' => '17:10', 'late' => '00:00',
+                    'punch_times' => ['09:00', '17:10'],
+                    'previous' => ['in' => '09:45', 'out' => '17:10', 'in_2' => '', 'out_2' => ''],
+                    'reason' => 'Arrived on time, terminal was busy', 'edited_by' => 'Office Admin',
+                ];
+        });
     }
 
     public function test_viewers_cannot_edit_times(): void

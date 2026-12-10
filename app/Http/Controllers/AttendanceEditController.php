@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\ActivityLog;
 use App\Services\AttendanceStore;
 use App\Services\MonthlyReportBuilder;
+use App\Services\WebhookDispatcher;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
@@ -34,7 +35,7 @@ class AttendanceEditController extends Controller
         ]);
     }
 
-    public function update(Request $request, AttendanceStore $store, MonthlyReportBuilder $reports)
+    public function update(Request $request, AttendanceStore $store, MonthlyReportBuilder $reports, WebhookDispatcher $webhooks)
     {
         $employees = $reports->employeeOptions();
         $data = $request->validate([
@@ -85,6 +86,18 @@ class AttendanceEditController extends Controller
                 'punches_after' => $result['after'],
             ],
             "{$userId}|{$date}");
+
+        // Integrations get the corrected day, so payroll never keeps the old times
+        $webhooks->dispatchAfterResponse('attendance.edited', [
+            $reports->summarizeUserDay($userId, $name, $date) + [
+                'source' => 'manual',
+                'punch_times' => $result['after'],
+                'previous' => $before,
+                'reason' => $data['reason'],
+                'edited_by' => $request->user()->name,
+                'device_serial' => $store->deviceState()['serialNumber'] ?? null,
+            ],
+        ]);
 
         return back()->with('success', "Saved {$name}'s times for {$date}.");
     }

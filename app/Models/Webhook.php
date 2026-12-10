@@ -12,6 +12,7 @@ class Webhook extends Model
         'attendance.synced' => 'New punches from device sync',
         'attendance.report' => 'Monthly summarized report pushed from Reports',
         'employee.updated' => 'Employee enrolled or updated',
+        'attendance.edited' => 'In / Out times corrected by an administrator (sends the corrected day)',
     ];
 
     public const DAILY_SUMMARY_FIELDS = [
@@ -53,6 +54,10 @@ class Webhook extends Model
         'role' => 'Terminal Role (employee event)',
         'card' => 'Card Number (employee event)',
         'group_name' => 'Department / Group (employee event)',
+        'punch_times' => 'All punch times for the day after the edit (edit event)',
+        'previous' => 'In / Out / In 2 / Out 2 before the edit (edit event)',
+        'reason' => 'Reason for the edit (edit event)',
+        'edited_by' => 'Administrator who made the edit (edit event)',
     ];
 
     public const DEFAULT_FIELDS = [
