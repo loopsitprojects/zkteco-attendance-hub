@@ -30,9 +30,19 @@ class AdmsController extends Controller
         $sn = $this->authorise($request);
         $this->seen($sn, $request);
 
+        // Older firmware re-sends everything when told the server has nothing (stamp 0)
+        $stamp = 'None';
+        if (($this->store->deviceState()['resend_step'] ?? '') === 'stamp0') {
+            $stamp = '0';
+            $this->store->saveDeviceState(['resend_step' => '']);
+            ActivityLog::record('device', 'terminal.resend',
+                "Terminal {$sn} is sending all its punches again. Punches already saved are skipped.",
+                ['serial' => $sn, 'method' => 'stamp'], user: false);
+        }
+
         return $this->text(implode("\n", [
             "GET OPTION FROM: {$sn}",
-            'ATTLOGStamp=None',        // upload every punch not yet sent
+            "ATTLOGStamp={$stamp}",    // None: upload every punch not yet sent; 0: upload all
             'OPERLOGStamp=9999',
             'ATTPHOTOStamp=None',
             'ErrorDelay=30',
@@ -59,7 +69,14 @@ class AdmsController extends Controller
                 $f = explode("\t", $line);
                 $userId = trim($f[0] ?? '');
                 $time = trim($f[1] ?? '');
-                if ($userId === '' || ! preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/', $time) || strtotime($time) === false) {
+                // Skip damaged lines instead of failing the batch: a failed batch is re-sent forever
+                if ($userId === '' || strlen($userId) > 24
+                    || ! preg_match('/^(\d{4})-(\d{2})-(\d{2}) ([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/', $time, $m)
+                    || ! checkdate((int) $m[2], (int) $m[3], (int) $m[1])) {
+                    if ($userId !== '' || $time !== '') {
+                        Log::warning('Skipped a damaged punch line from the terminal', ['sn' => $sn, 'line' => mb_substr($line, 0, 200)]);
+                    }
+
                     continue;
                 }
                 $punches[] = [$userId, $time, (int) ($f[2] ?? 255), (int) ($f[3] ?? 1)];
@@ -122,13 +139,51 @@ class AdmsController extends Controller
         $sn = $this->authorise($request);
         $this->seen($sn, $request);
 
+        // "Send all punches again", requested from Sync from device in push mode
+        $state = $this->store->deviceState();
+        $step = $state['resend_step'] ?? '';
+        if ($step === 'query_sent' && time() - (int) ($state['resend_at'] ?? 0) > 120) {
+            $step = 'check';   // no answer to DATA QUERY: firmware too old for it
+        }
+        if ($step === 'query') {
+            $id = (string) time();
+            $this->store->saveDeviceState(['resend_step' => 'query_sent', 'resend_cmd' => $id, 'resend_at' => time()]);
+
+            return $this->text("C:{$id}:DATA QUERY ATTLOG StartTime=2000-01-01 00:00:00\tEndTime=2099-12-31 23:59:59");
+        }
+        if ($step === 'check') {
+            $id = (string) time();
+            // CHECK makes the terminal ask for its settings again; the handshake then says stamp 0
+            $this->store->saveDeviceState(['resend_step' => 'stamp0', 'resend_cmd' => $id, 'resend_at' => time()]);
+
+            return $this->text("C:{$id}:CHECK");
+        }
+
         return $this->text('OK');
     }
 
-    /** Results of commands; nothing is queued yet, so they are just acknowledged. */
+    /** Results of commands the terminal ran: "ID=…&Return=…&CMD=…", one per line. */
     public function commandResult(Request $request)
     {
-        $this->seen($this->authorise($request), $request);
+        $sn = $this->authorise($request);
+        $this->seen($sn, $request);
+
+        $state = $this->store->deviceState();
+        foreach (preg_split('/\r\n|\n|\r/', trim((string) $request->getContent())) ?: [] as $line) {
+            parse_str($line, $r);
+            if (($state['resend_step'] ?? '') !== 'query_sent' || (string) ($r['ID'] ?? '') !== ($state['resend_cmd'] ?? '')) {
+                continue;
+            }
+            if ((int) ($r['Return'] ?? -1) >= 0) {
+                $this->store->saveDeviceState(['resend_step' => '']);
+                ActivityLog::record('device', 'terminal.resend',
+                    "Terminal {$sn} is sending all its punches again. Punches already saved are skipped.",
+                    ['serial' => $sn, 'method' => 'query'], user: false);
+            } else {
+                // Firmware without DATA QUERY: fall back to CHECK + stamp 0 at the next check-in
+                $this->store->saveDeviceState(['resend_step' => 'check']);
+            }
+        }
 
         return $this->text('OK');
     }

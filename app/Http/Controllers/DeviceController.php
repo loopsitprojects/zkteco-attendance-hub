@@ -38,13 +38,13 @@ class DeviceController extends Controller
         ]);
     }
 
-    public function sync(DeviceSync $sync)
+    public function sync(DeviceSync $sync, AttendanceStore $store)
     {
         $result = $sync->run();
 
         if (! $result['ok']) {
             if ($result['error'] === 'push') {
-                return back()->with('success', 'Push mode is on: the terminal sends every punch to this server by itself, so there is nothing to download.');
+                return $this->requestResend($store);
             }
             $reason = $result['error'] === 'offline' ? 'the terminal did not answer.' : 'the download from the terminal was incomplete.';
 
@@ -55,6 +55,25 @@ class DeviceController extends Controller
             'Sync complete. %s employees and %s punches checked and saved to the database.',
             number_format($result['employees']), number_format($result['logs'])
         ));
+    }
+
+    /**
+     * Push mode: this server can't reach the terminal, so ask it to send all its punches
+     * again at its next check-in. Punches already saved are skipped, so nothing is doubled.
+     */
+    private function requestResend(AttendanceStore $store)
+    {
+        $store->saveDeviceState(['resend_step' => 'query', 'resend_at' => time()]);
+        $saved = DB::table('attendance_logs')->count();
+        $onTerminal = json_decode($store->deviceState()['sizes'] ?? '{}', true)['records'] ?? null;
+        ActivityLog::record('device', 'device.resend',
+            'Asked the terminal to send all its punches again',
+            ['punches_in_database' => $saved, 'punches_on_terminal' => $onTerminal]);
+
+        return back()->with('success', 'Asked the terminal to send all its punches again. It starts at its next check-in, within about 10 seconds, '
+            .'and a full upload can take a few minutes. Punches already saved are skipped, so nothing is doubled. '
+            .sprintf('Saved now: %s punches', number_format($saved))
+            .($onTerminal !== null ? sprintf('; the terminal holds %s.', number_format($onTerminal)) : '.'));
     }
 
     public function syncTime(Terminal $terminal)

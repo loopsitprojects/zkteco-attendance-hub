@@ -2,6 +2,9 @@
 
 namespace Tests\Feature;
 
+use App\Models\User;
+use App\Services\AttendanceStore;
+use App\Services\DeviceSync;
 use App\Services\Terminal;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -77,6 +80,57 @@ class PushTest extends TestCase
         $state = DB::table('device_state')->pluck('value', 'key');
         $this->assertSame('192.168.1.77', $state['push_ip']);
         $this->assertSame(29185, json_decode($state['sizes'], true)['records']);
-        $this->assertTrue(app(\App\Services\DeviceSync::class)->status()['connected']);
+        $this->assertTrue(app(DeviceSync::class)->status()['connected']);
+    }
+
+    public function test_sync_asks_the_terminal_to_send_everything_again(): void
+    {
+        $this->push('ATTLOG', "1\t2026-11-16 08:00:00\t0\t1")->assertOk();
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin)->post('/device/sync')->assertRedirect()->assertSessionHas('success');
+
+        // Next check-in: the terminal gets the "send all punches" command
+        $cmd = $this->get('/iclock/getrequest?SN=TESTSN1')->assertOk()->getContent();
+        $this->assertMatchesRegularExpression('/^C:(\d+):DATA QUERY ATTLOG StartTime=2000-01-01 00:00:00\tEndTime=2099-12-31 23:59:59$/', $cmd);
+        $id = explode(':', $cmd)[1];
+        $this->assertSame('OK', $this->get('/iclock/getrequest?SN=TESTSN1')->getContent(), 'sent only once');
+
+        // It accepts and re-sends: old punches are skipped, missing ones are added
+        $this->call('POST', '/iclock/devicecmd?SN=TESTSN1', [], [], [], ['CONTENT_TYPE' => 'text/plain'], "ID={$id}&Return=0&CMD=DATA")->assertOk();
+        $this->push('ATTLOG', "1\t2026-11-16 08:00:00\t0\t1\n1\t2026-11-16 17:05:00\t1\t1\n2\t2026-11-17 08:10:00\t0\t1")->assertOk();
+
+        $this->assertSame(3, DB::table('attendance_logs')->count());
+        $this->assertSame('', app(AttendanceStore::class)->deviceState()['resend_step']);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'device.resend']);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'terminal.resend']);
+    }
+
+    public function test_older_firmware_falls_back_to_a_full_upload_on_its_next_handshake(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)->post('/device/sync');
+
+        $id = explode(':', $this->get('/iclock/getrequest?SN=TESTSN1')->getContent())[1];
+        $this->call('POST', '/iclock/devicecmd?SN=TESTSN1', [], [], [], ['CONTENT_TYPE' => 'text/plain'], "ID={$id}&Return=-1002&CMD=DATA")->assertOk();
+
+        $this->assertMatchesRegularExpression('/^C:\d+:CHECK$/', $this->get('/iclock/getrequest?SN=TESTSN1')->getContent());
+        $this->get('/iclock/cdata?SN=TESTSN1&options=all')->assertSee('ATTLOGStamp=0');
+        // Only once: a later restart of the terminal doesn't upload everything again
+        $this->get('/iclock/cdata?SN=TESTSN1&options=all')->assertSee('ATTLOGStamp=None');
+    }
+
+    public function test_a_damaged_line_does_not_block_the_rest_of_the_upload(): void
+    {
+        $body = implode("\n", [
+            "1\t2026-11-16 08:00:00\t0\t1",
+            "1\t2026-02-30 08:00:00\t0\t1",                       // no such date
+            str_repeat('9', 30)."\t2026-11-16 08:00:00\t0\t1",    // ID too long for the column
+            "2\t2026-11-16 25:00:00\t0\t1",                       // no such hour
+            "2\t2026-11-16 08:30:00\t0\t1",
+        ]);
+
+        $this->push('ATTLOG', $body)->assertOk()->assertSee('OK: 2');
+        $this->assertSame(2, DB::table('attendance_logs')->count());
     }
 }
