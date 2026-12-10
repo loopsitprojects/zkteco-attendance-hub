@@ -326,6 +326,8 @@ class MonthlyReportBuilder
 
             if ($row['pr_ab'] === 'Pr') {
                 $present++;
+            } elseif ($row['is_future']) {
+                // Days still to come are neither absent nor off
             } elseif ($row['pr_ab'] === 'Ab') {
                 $absent++;
             } else {
@@ -370,7 +372,9 @@ class MonthlyReportBuilder
 
         $count = count($punches);
         $hasPunch = $count > 0;
-        $prAb = $hasPunch ? 'Pr' : ($isWeekend ? '-' : 'Ab');
+        // A day that hasn't happened yet can't be missed: show "-", not absent
+        $isFuture = $date->copy()->startOfDay()->gt(today());
+        $prAb = $hasPunch ? 'Pr' : ($isWeekend || $isFuture ? '-' : 'Ab');
 
         $in = $punches[0] ?? '00:00';
         $out = $punches[1] ?? '00:00';
@@ -398,6 +402,7 @@ class MonthlyReportBuilder
             'date' => $date->format('d/m/Y'),
             'day' => $dayLabel,
             'is_weekend' => $isWeekend,
+            'is_future' => $isFuture,
             'pr_ab' => $prAb,
             'in' => $in,
             'out' => $out,

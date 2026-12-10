@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Services\MonthlyReportBuilder;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
@@ -218,5 +219,24 @@ class MonthlyReportTest extends TestCase
 
         $day4 = str_getcsv($lines[4]);
         $this->assertSame(['000207', 'Kavindi Witharana', '04/10/2026', 'Sunday', '-', '00:00', '00:00', '00:00', '00:00', '00:00'], $day4);
+    }
+
+    public function test_days_still_to_come_show_a_dash_not_absent(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-10 15:00:00'));
+        DB::table('employees')->insert(['user_id' => '000207', 'name' => 'Kavindi Witharana', 'role' => 0, 'on_device' => true]);
+        DB::table('attendance_logs')->insert(['user_id' => '000207', 'punch_state' => 'CHECK IN', 'punch_time' => '2026-12-09 09:00:00']);
+
+        $emp = app(MonthlyReportBuilder::class)->build('2026-12', '000207')['employees'][0];
+        $byDate = collect($emp['rows'])->keyBy('iso_date');
+
+        $this->assertSame('Pr', $byDate['2026-12-09']['pr_ab']);
+        $this->assertSame('Ab', $byDate['2026-12-10']['pr_ab'], 'today without a punch is still absent');
+        $this->assertSame('-', $byDate['2026-12-11']['pr_ab']);   // Friday, not yet
+        $this->assertSame('-', $byDate['2026-12-31']['pr_ab']);
+        // 1–10 Dec: 8 working days, 1 present, so 7 absent; the 21 days to come count as neither
+        $this->assertSame(1, $emp['present_days']);
+        $this->assertSame(7, $emp['absent_days']);
+        $this->assertSame(2, $emp['off_days']);
     }
 }
