@@ -137,8 +137,8 @@
         const box = document.getElementById('testResultBox');
         const btn = document.getElementById('btnTest');
         const values = Object.fromEntries(new FormData(form));
-        btn.disabled = true;
-        box.innerHTML = `<div class="alert alert-info">Contacting ${escapeHtml(values.ip)}:${escapeHtml(values.port)}…</div>`;
+        const restore = Loader.button(btn, 'Testing…', { disable: true });
+        box.innerHTML = `<div class="loading-box">${Loader.markup(`Contacting ${values.ip}:${values.port}…`)}</div>`;
 
         try {
             const data = await postJson(@json(route('settings.test')), values);
@@ -157,7 +157,7 @@
         } catch (err) {
             box.innerHTML = `<div class="alert alert-danger">${escapeHtml(err.message)}</div>`;
         } finally {
-            btn.disabled = false;
+            restore();
         }
     }
 </script>

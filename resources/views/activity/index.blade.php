@@ -65,7 +65,7 @@
         <button type="submit" class="btn btn-primary">Apply</button>
         <a href="{{ route('activity') }}" class="btn btn-ghost">Clear</a>
         <span class="spacer"></span>
-        <a href="{{ route('activity.export', array_filter($filters)) }}" class="btn btn-secondary">
+        <a href="{{ route('activity.export', array_filter($filters)) }}" class="btn btn-secondary" data-loader="download">
             <svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
             Export CSV
         </a>

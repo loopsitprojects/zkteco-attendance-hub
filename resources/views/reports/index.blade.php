@@ -75,13 +75,13 @@
             ];
         @endphp
 
-        <a href="{{ route('reports.export', $exportParams + ['format' => 'csv']) }}"
+        <a href="{{ route('reports.export', $exportParams + ['format' => 'csv']) }}" data-loader="download"
            class="btn btn-secondary">
             <svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
             Download CSV
         </a>
 
-        <a href="{{ route('reports.export', $exportParams + ['format' => 'xlsx']) }}"
+        <a href="{{ route('reports.export', $exportParams + ['format' => 'xlsx']) }}" data-loader="download"
            class="btn btn-secondary">
             <svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
             Download Excel (.xlsx)

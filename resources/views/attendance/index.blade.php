@@ -64,7 +64,7 @@
                 </tr>
             </thead>
             <tbody id="attBody">
-                <tr><td colspan="{{ $canEdit ? 7 : 6 }}" class="empty">Loading attendance…</td></tr>
+                <tr><td colspan="{{ $canEdit ? 7 : 6 }}" class="empty"><x-loader label="Loading attendance…" /></td></tr>
             </tbody>
         </table>
     </div>

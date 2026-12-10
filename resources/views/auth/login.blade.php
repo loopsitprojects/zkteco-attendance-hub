@@ -36,10 +36,12 @@
             <label class="checkbox" style="margin-bottom: 20px;">
                 <input type="checkbox" name="remember" value="1"> Keep me signed in on this computer
             </label>
-            <button type="submit" class="btn btn-primary btn-block">Sign in</button>
+            <button type="submit" class="btn btn-primary btn-block" data-busy-text="Signing in…">Sign in</button>
         </form>
     </div>
 </div>
+<template id="fpLoaderTpl"><x-loader /></template>
+<script src="{{ asset('js/loader.js') }}?v={{ filemtime(public_path('js/loader.js')) }}"></script>
 <script src="{{ asset('js/password-toggle.js') }}?v={{ filemtime(public_path('js/password-toggle.js')) }}"></script>
 </body>
 </html>

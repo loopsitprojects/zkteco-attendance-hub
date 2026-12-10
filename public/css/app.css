@@ -375,3 +375,63 @@ td .password-wrap { width: auto; }
 .cat-settings, .cat-webhooks { background: var(--warning-soft); color: var(--warning); }
 .cat-users { background: var(--danger-soft); color: var(--danger); }
 .cat-export { background: #eef1f5; color: #475467; }
+
+/* ---------- Loading animation: a fingerprint being scanned ---------- */
+.fp-loader { display: inline-flex; align-items: center; gap: 10px; color: var(--primary); vertical-align: middle; }
+.fp-mark { width: 40px; height: 40px; flex-shrink: 0; overflow: visible; }
+.fp-ridges path { stroke: currentColor; stroke-dasharray: 1 1; stroke-dashoffset: 1; opacity: .9; animation: fp-draw 2.4s cubic-bezier(.45, 0, .25, 1) infinite; }
+.fp-ridges path:nth-child(2) { animation-delay: .12s; }
+.fp-ridges path:nth-child(3) { animation-delay: .24s; }
+.fp-ridges path:nth-child(4) { animation-delay: .36s; }
+.fp-ridges path:nth-child(5) { animation-delay: .48s; }
+.fp-scan { fill: currentColor; opacity: .55; filter: drop-shadow(0 0 2px currentColor); animation: fp-scan 2.4s ease-in-out infinite; }
+.fp-label { font-size: 13px; font-weight: 600; color: var(--text-muted); }
+.fp-label:empty { display: none; }
+
+.fp-xs .fp-mark { width: 16px; height: 16px; }
+.fp-xs .fp-ridges path { stroke-width: 3.4; }
+.fp-xs .fp-scan { display: none; }
+.fp-sm .fp-mark { width: 22px; height: 22px; }
+.fp-sm .fp-label { font-size: 12.5px; }
+.fp-lg { flex-direction: column; gap: 14px; }
+.fp-lg .fp-mark { width: 72px; height: 72px; }
+.fp-lg .fp-label { font-size: 15px; color: var(--text); }
+
+@keyframes fp-draw {
+    0%   { stroke-dashoffset: 1; }
+    45%  { stroke-dashoffset: 0; }
+    60%  { stroke-dashoffset: 0; }
+    100% { stroke-dashoffset: -1; }
+}
+@keyframes fp-scan {
+    0%, 100% { transform: translateY(6px); }
+    50%      { transform: translateY(40px); }
+}
+
+/* Inside buttons: the fingerprint takes the place of the icon */
+.btn.is-busy { pointer-events: none; cursor: progress; }
+.btn.is-busy .fp-loader { color: inherit; }
+.btn.is-busy:disabled { opacity: .8; }
+
+/* Table rows and boxes that are waiting for data */
+td.empty .fp-loader, .loading-box .fp-loader { justify-content: center; }
+.loading-box { display: flex; justify-content: center; padding: 28px 12px; }
+
+/* Thin bar across the top while the next page loads */
+.page-loader { position: fixed; inset: 0 0 auto 0; height: 3px; z-index: 1000; pointer-events: none; opacity: 0; overflow: hidden; transition: opacity .3s; }
+.page-loader::before { content: ""; position: absolute; inset: 0; width: 40%; background: linear-gradient(90deg, transparent, var(--primary), #6c93f0, transparent); animation: page-loader 1.1s ease-in-out infinite; }
+.page-loader.is-active { opacity: 1; }
+@keyframes page-loader { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
+
+/* Full-screen cover for long jobs such as a terminal sync */
+.loader-overlay { position: fixed; inset: 0; z-index: 999; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 6px; background: rgba(244, 246, 249, .82); backdrop-filter: blur(3px); }
+.loader-overlay.is-active { display: flex; animation: fade-in .2s ease-out; }
+.loader-hint { margin: 0; font-size: 13px; color: var(--text-muted); text-align: center; max-width: 320px; }
+@keyframes fade-in { from { opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+    .fp-ridges path { animation: none; stroke-dashoffset: 0; }
+    .fp-mark { animation: blink 1.6s infinite; }
+    .fp-scan { display: none; }
+    .page-loader::before { animation-duration: 2.4s; }
+}

@@ -103,9 +103,7 @@
 
     async function runButton(btnId, busyText, statusId, url, onSuccess) {
         const btn = document.getElementById(btnId);
-        const label = btn.textContent;
-        btn.disabled = true;
-        btn.textContent = busyText;
+        const restore = Loader.button(btn, busyText, { disable: true });
         document.getElementById(statusId).textContent = '';
         try {
             const data = await postJson(url);
@@ -113,8 +111,7 @@
         } catch (err) {
             setStatus(statusId, false, err.message);
         } finally {
-            btn.disabled = false;
-            btn.textContent = label;
+            restore();
         }
     }
 

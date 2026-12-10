@@ -23,7 +23,7 @@
                 </tr>
             </thead>
             <tbody id="realtimeBody">
-                <tr><td colspan="7" class="empty">Loading…</td></tr>
+                <tr><td colspan="7" class="empty"><x-loader label="Loading live punches…" /></td></tr>
             </tbody>
         </table>
     </div>

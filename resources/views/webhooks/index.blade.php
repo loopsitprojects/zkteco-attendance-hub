@@ -328,9 +328,9 @@
 
     async function sendWebhookTest(id, btn) {
         const statusEl = document.getElementById('wh-test-status-' + id);
-        btn.disabled = true;
-        statusEl.textContent = 'Sending test payload…';
-        statusEl.className = 'inline-status text-muted';
+        const restore = Loader.button(btn, 'Sending…', { disable: true });
+        statusEl.innerHTML = Loader.markup('Sending test payload…', 'sm');
+        statusEl.className = 'inline-status';
 
         try {
             const url = btn.getAttribute('data-test-url');
@@ -348,7 +348,7 @@
             statusEl.textContent = 'Test request failed: ' + err.message;
             statusEl.className = 'inline-status status-ab';
         } finally {
-            btn.disabled = false;
+            restore();
         }
     }
 </script>

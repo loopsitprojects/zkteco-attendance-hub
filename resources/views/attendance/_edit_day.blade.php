@@ -103,7 +103,7 @@
             return;
         }
         const request = ++editDayRequest;
-        box.textContent = 'Loading saved punches…';
+        box.innerHTML = Loader.markup('Loading saved punches…', 'sm');
         try {
             const res = await fetch(`${editDayUrl}?user_id=${encodeURIComponent(userId)}&date=${encodeURIComponent(date)}`, { headers: { Accept: 'application/json' } });
             if (!res.ok) throw new Error('HTTP ' + res.status);

@@ -84,15 +84,15 @@
             </div>
             <div class="topbar-actions">
                 @if ($user->isAdmin())
-                    <form method="POST" action="{{ route('device.sync') }}" onsubmit="this.querySelector('button').disabled = true; this.querySelector('button').textContent = 'Syncing… this can take a minute';">
+                    <form method="POST" action="{{ route('device.sync') }}" data-loader="overlay" data-loader-text="Syncing from the terminal…" data-loader-hint="Downloading punches and employees. This can take a minute, so keep this page open.">
                         @csrf
-                        <button type="submit" class="btn btn-primary">
+                        <button type="submit" class="btn btn-primary" data-busy-text="Syncing…">
                             <svg viewBox="0 0 24 24"><path d="M12 4V1L8 5l4 4V6c3.31 0 6 2.69 6 6 0 1.01-.25 1.97-.7 2.8l1.46 1.46A7.93 7.93 0 0 0 20 12c0-4.42-3.58-8-8-8zm0 14c-3.31 0-6-2.69-6-6 0-1.01.25-1.97.7-2.8L5.24 7.74A7.93 7.93 0 0 0 4 12c0 4.42 3.58 8 8 8v3l4-4-4-4v3z"/></svg>
                             Sync from device
                         </button>
                     </form>
                 @endif
-                <a href="{{ route('attendance.export') }}" class="btn btn-secondary">
+                <a href="{{ route('attendance.export') }}" class="btn btn-secondary" data-loader="download">
                     <svg viewBox="0 0 24 24"><path d="M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z"/></svg>
                     Export all
                 </a>
@@ -127,7 +127,7 @@
         <div class="modal-foot">
             <span class="spacer"></span>
             <button type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()" autofocus>Cancel</button>
-            <button type="submit" class="btn btn-primary">Sign out</button>
+            <button type="submit" class="btn btn-primary" data-busy-text="Signing out…">Sign out</button>
         </div>
     </form>
 </dialog>
@@ -140,6 +140,8 @@
 </script>
 <script src="{{ asset('vendor/select2/jquery.min.js') }}"></script>
 <script src="{{ asset('vendor/select2/select2.min.js') }}"></script>
+<template id="fpLoaderTpl"><x-loader /></template>
+<script src="{{ asset('js/loader.js') }}?v={{ filemtime(public_path('js/loader.js')) }}"></script>
 <script src="{{ asset('js/app.js') }}?v={{ filemtime(public_path('js/app.js')) }}"></script>
 <script src="{{ asset('js/password-toggle.js') }}?v={{ filemtime(public_path('js/password-toggle.js')) }}"></script>
 @stack('scripts')
