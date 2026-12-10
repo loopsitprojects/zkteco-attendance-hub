@@ -65,7 +65,9 @@ return [
     |
     */
 
-    'timezone' => env('APP_TIMEZONE', 'UTC'),
+    // Always Sri Lanka time, whatever the hosting server's own clock or .env says:
+    // activity log, captured-at times, exports and the terminal clock sync use it.
+    'timezone' => 'Asia/Colombo',
 
     /*
     |--------------------------------------------------------------------------

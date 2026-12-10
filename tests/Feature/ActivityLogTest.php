@@ -34,6 +34,18 @@ class ActivityLogTest extends TestCase
         $this->assertSame('127.0.0.1', DB::table('activity_logs')->where('action', 'auth.login')->value('ip'));
     }
 
+    public function test_times_are_sri_lanka_time_whatever_the_server_clock(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-12-10 04:00:00', 'UTC'));
+        $user = User::factory()->create(['email' => 'boss@example.com', 'password' => 'correct-horse']);
+
+        $this->post('/login', ['email' => 'boss@example.com', 'password' => 'correct-horse']);
+
+        $this->assertSame('Asia/Colombo', config('app.timezone'));
+        $this->assertSame('2026-12-10 09:30:00', DB::table('activity_logs')->where('action', 'auth.login')->value('created_at'));
+        $this->assertSame('+05:30', DB::selectOne('SELECT @@session.time_zone AS tz')->tz);
+    }
+
     public function test_settings_changes_are_recorded_without_the_comm_key(): void
     {
         $admin = User::factory()->create(['role' => 'admin']);
