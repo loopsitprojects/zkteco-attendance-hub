@@ -445,3 +445,10 @@ td.empty .fp-loader, .loading-box .fp-loader { justify-content: center; }
 td.row-actions { text-align: right; white-space: nowrap; }
 td.row-actions .btn + .btn { margin-left: 6px; }
 .checkbox[hidden] { display: none; }
+
+/* ---------- Error pages (404, 500 ...) ---------- */
+.error-card { text-align: left; }
+.error-card > .error-code { margin: 0 0 6px; font-size: 64px; line-height: 1; font-weight: 800; letter-spacing: -.04em; color: var(--primary); opacity: .9; }
+.error-card .error-message { color: var(--text-muted); margin: 0 0 22px; }
+.error-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.error-card > .error-foot { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-faint); }
