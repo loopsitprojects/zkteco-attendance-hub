@@ -17,6 +17,7 @@ class ActivityLog
         'attendance' => 'Attendance',
         'device' => 'Terminal',
         'settings' => 'Settings',
+        'employees' => 'Employees',
         'users' => 'Logins',
         'webhooks' => 'Webhooks & API',
         'export' => 'Exports',

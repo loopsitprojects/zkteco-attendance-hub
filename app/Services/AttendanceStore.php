@@ -80,7 +80,7 @@ class AttendanceStore
      */
     public function saveEmployees(array $users): array
     {
-        $before = DB::table('employees')->get(['user_id', 'name', 'role', 'card', 'group_name'])->keyBy('user_id');
+        $before = DB::table('employees')->get(['user_id', 'name', 'name_locked', 'role', 'card', 'group_name'])->keyBy('user_id');
 
         DB::table('employees')->update(['on_device' => false]);
 
@@ -96,7 +96,7 @@ class AttendanceStore
             $rows[] = [$userId, (int) $uid, $name, $role, $card, $group, 1, $now];
 
             $prev = $before->get($userId);
-            $effectiveName = $name !== '' ? $name : ($prev->name ?? '');
+            $effectiveName = $name !== '' && ! ($prev->name_locked ?? false) ? $name : ($prev->name ?? '');
             if (! $prev || $prev->name !== $effectiveName || (int) $prev->role !== $role || (string) $prev->card !== $card || (string) $prev->group_name !== $group) {
                 $changed[] = [
                     'user_id' => $userId,
@@ -112,7 +112,7 @@ class AttendanceStore
             ['user_id', 'device_uid', 'name', 'role', 'card', 'group_name', 'on_device', 'updated_at'],
             $rows,
             "device_uid = VALUES(device_uid),
-             name = COALESCE(NULLIF(VALUES(name), ''), employees.name),
+             name = IF(employees.name_locked, employees.name, COALESCE(NULLIF(VALUES(name), ''), employees.name)),
              role = VALUES(role), card = VALUES(card), group_name = VALUES(group_name),
              on_device = 1, updated_at = VALUES(updated_at)");
 
@@ -442,13 +442,13 @@ class AttendanceStore
     public function saveEmployee(string $userId, ?string $name, int $role, ?string $card, ?string $group): ?array
     {
         $cleanName = trim(mb_scrub((string) $name, 'UTF-8'));
-        $prev = DB::table('employees')->where('user_id', $userId)->first(['name', 'role', 'card', 'group_name']);
-        $effectiveName = $cleanName !== '' ? $cleanName : ($prev->name ?? '');
+        $prev = DB::table('employees')->where('user_id', $userId)->first(['name', 'name_locked', 'role', 'card', 'group_name']);
+        $effectiveName = $cleanName !== '' && ! ($prev->name_locked ?? false) ? $cleanName : ($prev->name ?? '');
 
         $this->bulkUpsert('employees',
             ['user_id', 'name', 'role', 'card', 'group_name', 'on_device', 'updated_at'],
             [[$userId, $cleanName, $role, (string) $card, (string) $group, 1, now()->format('Y-m-d H:i:s')]],
-            "name = COALESCE(NULLIF(VALUES(name), ''), employees.name),
+            "name = IF(employees.name_locked, employees.name, COALESCE(NULLIF(VALUES(name), ''), employees.name)),
              role = VALUES(role), card = VALUES(card), group_name = VALUES(group_name),
              on_device = 1, updated_at = VALUES(updated_at)");
         DB::table('attendance_logs')->where('user_id', $userId)->whereNull('employee_name')

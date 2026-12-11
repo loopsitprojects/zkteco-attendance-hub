@@ -373,6 +373,7 @@ td .password-wrap { width: auto; }
 .cat-attendance { background: #f1e9ff; color: #6b34c9; }
 .cat-device { background: var(--success-soft); color: var(--success); }
 .cat-settings, .cat-webhooks { background: var(--warning-soft); color: var(--warning); }
+.cat-employees { background: #e6f6fb; color: #0b6f8c; }
 .cat-users { background: var(--danger-soft); color: var(--danger); }
 .cat-export { background: #eef1f5; color: #475467; }
 
@@ -435,3 +436,4 @@ td.empty .fp-loader, .loading-box .fp-loader { justify-content: center; }
     .fp-scan { display: none; }
     .page-loader::before { animation-duration: 2.4s; }
 }
+.input[readonly] { background: var(--surface-2); color: var(--text-muted); cursor: default; }
