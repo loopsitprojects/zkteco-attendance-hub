@@ -4,12 +4,21 @@
 #
 # Before the first deployment, create .env in the repository folder on the server
 # (copy .env.example and fill it in). See "Host it on cPanel" in README.md.
+#
+# If any step fails, cPanel stops there, and the site keeps running on the previous
+# settings and routes (new pages then error with "Route [...] not defined").
+# Check the log under Git Version Control → Manage → Pull or Deploy.
 ---
 deployment:
   tasks:
-    # PHP 8.3 or newer. Change to the version your host offers (ea-php83, ea-php84 ...).
-    - export PHP=/opt/cpanel/ea-php83/root/usr/bin/php
-    - export COMPOSER=$(command -v composer || echo $HOME/composer.phar)
-    - $PHP $COMPOSER install --no-dev --optimize-autoloader --no-interaction
+    # Newest cPanel PHP 8.3+ on the server (ea-php84, ea-php83 ...), else the default "php".
+    - export PHP=$(ls -d /opt/cpanel/ea-php8[3-9]/root/usr/bin/php 2>/dev/null | sort -V | tail -n 1)
+    - if [ -z "$PHP" ]; then export PHP=$(command -v php); fi
+    - echo "Deploying with $PHP ($($PHP -r 'echo PHP_VERSION;'))"
+    # Composer: the system one, or composer.phar in the home folder. Skipped if neither exists
+    # (then upload vendor/ yourself), so the steps below still run.
+    - export COMPOSER=$(command -v composer || ls $HOME/composer.phar 2>/dev/null)
+    - if [ -n "$COMPOSER" ]; then $PHP $COMPOSER install --no-dev --optimize-autoloader --no-interaction; else echo "Composer not found; skipping package install"; fi
     - $PHP artisan migrate --force
+    - $PHP artisan optimize:clear
     - $PHP artisan optimize
