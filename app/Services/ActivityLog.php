@@ -41,10 +41,13 @@ class ActivityLog
             if ($user === null) {
                 $user = auth()->user();
             }
+            // Changes made through the API are credited to the token that made them
+            $apiToken = $user ? null : request()->attributes->get('api_token');
+            $actor = $user ? $user->name : ($apiToken ? "API: {$apiToken->name}" : null);
 
             DB::table('activity_logs')->insert([
                 'user_id' => $user ? $user->id : null,
-                'user_name' => $user ? mb_substr($user->name, 0, 100) : null,
+                'user_name' => $actor !== null ? mb_substr($actor, 0, 100) : null,
                 'category' => $category,
                 'action' => mb_substr($action, 0, 50),
                 'description' => mb_substr($description, 0, 500),

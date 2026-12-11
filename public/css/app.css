@@ -452,3 +452,5 @@ td.row-actions .btn + .btn { margin-left: 6px; }
 .error-card .error-message { color: var(--text-muted); margin: 0 0 22px; }
 .error-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 .error-card > .error-foot { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-faint); }
+td.row-actions form { display: inline-block; }
+td.row-actions form + form { margin-left: 6px; }

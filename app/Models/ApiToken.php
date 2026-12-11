@@ -11,6 +11,7 @@ class ApiToken extends Model
         'name',
         'token_hash',
         'prefix',
+        'can_write',
         'last_used_at',
     ];
 
@@ -18,6 +19,7 @@ class ApiToken extends Model
     {
         return [
             'last_used_at' => 'datetime',
+            'can_write' => 'boolean',
         ];
     }
 
@@ -27,13 +29,14 @@ class ApiToken extends Model
      *
      * @return array{0: self, 1: string}
      */
-    public static function issue(string $name): array
+    public static function issue(string $name, bool $canWrite = false): array
     {
         $plain = 'zk_'.Str::random(40);
         $token = self::create([
             'name' => $name,
             'token_hash' => hash('sha256', $plain),
             'prefix' => substr($plain, 0, 11),
+            'can_write' => $canWrite,
         ]);
 
         return [$token, $plain];

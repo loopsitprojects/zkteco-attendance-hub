@@ -17,8 +17,8 @@
 <div class="card">
     <div class="card-header">
         <div>
-            <h2>Pull Sync GET API Endpoints</h2>
-            <p>Share these read-only JSON endpoints and a Bearer token with your integration developer for pull sync.</p>
+            <h2>API Endpoints</h2>
+            <p>Share these JSON endpoints and a Bearer token with your integration developer. Every token can read; only tokens with write access can change data.</p>
         </div>
     </div>
     <div class="card-body">
@@ -48,6 +48,37 @@
                             </td>
                         </tr>
                         <tr>
+                            <th colspan="2" style="padding-top: 14px;">Write <span class="badge badge-out" style="margin-left: 4px;">needs write access</span></th>
+                        </tr>
+                        <tr>
+                            <th>Add or rename employee</th>
+                            <td>
+                                <code>POST {{ url('/api/employees') }}</code>
+                                <div class="text-muted" style="font-size: 12px;">Body: <code>{"user_id": "207", "name": "Kavindi Witharana"}</code></div>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>Delete employee</th>
+                            <td>
+                                <code>DELETE {{ url('/api/employees') }}/{user_id}</code>
+                                <div class="text-muted" style="font-size: 12px;">Optional: <code>?delete_punches=1</code> also deletes their punches for good</div>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>Edit In / Out</th>
+                            <td>
+                                <code>PUT {{ url('/api/attendance/day') }}</code>
+                                <div class="text-muted" style="font-size: 12px;">Body: <code>{"user_id": "207", "date": "2026-12-01", "in": "08:55", "out": "17:10", "in_2": "", "out_2": "", "reason": "Forgot to punch out"}</code></div>
+                            </td>
+                        </tr>
+                        <tr>
+                            <th>Webhooks on / off</th>
+                            <td>
+                                <code>GET {{ url('/api/webhooks') }}</code> <span class="text-muted">and</span> <code>PATCH {{ url('/api/webhooks') }}/{id}</code>
+                                <div class="text-muted" style="font-size: 12px;">Body: <code>{"active": false}</code></div>
+                            </td>
+                        </tr>
+                        <tr>
                             <th>Authentication</th>
                             <td>
                                 <code>Authorization: Bearer &lt;token&gt;</code> <span class="text-muted">or</span> <code>X-API-Key: &lt;token&gt;</code>
@@ -65,6 +96,10 @@
                         <input class="input" name="token_name" placeholder="e.g. HR System Pull Sync" required maxlength="100">
                     </label>
                     <button type="submit" class="btn btn-primary">Generate token</button>
+                    <label class="checkbox" style="flex-basis: 100%; margin: 0;">
+                        <input type="checkbox" name="can_write" value="1">
+                        <span>Allow write access <small class="text-muted">(add, rename and delete employees, edit In / Out times, turn webhooks on or off)</small></span>
+                    </label>
                 </form>
 
                 @if ($apiTokens->isEmpty())
@@ -76,6 +111,7 @@
                                 <tr>
                                     <th>Name</th>
                                     <th>Prefix</th>
+                                    <th>Access</th>
                                     <th>Last used</th>
                                     <th></th>
                                 </tr>
@@ -85,8 +121,23 @@
                                     <tr>
                                         <td><strong>{{ $tok->name }}</strong></td>
                                         <td><code>{{ $tok->prefix }}…</code></td>
-                                        <td>{{ $tok->last_used_at ? $tok->last_used_at->diffForHumans() : 'Never' }}</td>
                                         <td>
+                                            @if ($tok->can_write)
+                                                <span class="badge badge-out">Read &amp; write</span>
+                                            @else
+                                                <span class="badge badge-neutral">Read only</span>
+                                            @endif
+                                        </td>
+                                        <td>{{ $tok->last_used_at ? $tok->last_used_at->diffForHumans() : 'Never' }}</td>
+                                        <td class="row-actions">
+                                            <form method="POST" action="{{ route('webhooks.tokens.update', $tok) }}" onsubmit="return confirm({{ \Illuminate\Support\Js::from($tok->can_write
+                                                ? 'Turn off write access for "'.$tok->name.'"? It will only be able to read.'
+                                                : 'Turn on write access for "'.$tok->name.'"? Anyone with this token can then change employees, attendance times and webhooks.') }});">
+                                                @csrf
+                                                @method('PATCH')
+                                                <input type="hidden" name="can_write" value="{{ $tok->can_write ? 0 : 1 }}">
+                                                <button type="submit" class="btn btn-ghost btn-sm">{{ $tok->can_write ? 'Make read only' : 'Allow write' }}</button>
+                                            </form>
                                             <form method="POST" action="{{ route('webhooks.tokens.destroy', $tok) }}" onsubmit="return confirm({{ \Illuminate\Support\Js::from('Revoke API token "'.$tok->name.'"?') }});">
                                                 @csrf
                                                 @method('DELETE')

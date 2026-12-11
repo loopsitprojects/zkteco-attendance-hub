@@ -83,14 +83,36 @@ class WebhookController extends Controller
     {
         $data = $request->validate([
             'token_name' => ['required', 'string', 'max:100'],
+            'can_write' => ['nullable', 'boolean'],
         ]);
+        $canWrite = (bool) ($data['can_write'] ?? false);
 
-        [$token, $plain] = ApiToken::issue($data['token_name']);
-        ActivityLog::record('webhooks', 'api_token.created', "Created the API token \"{$token->name}\"", subject: "api_token:{$token->id}");
+        [$token, $plain] = ApiToken::issue($data['token_name'], $canWrite);
+        ActivityLog::record('webhooks', 'api_token.created',
+            "Created the API token \"{$token->name}\" (".($canWrite ? 'read & write' : 'read only').')',
+            ['can_write' => $canWrite], "api_token:{$token->id}");
 
         return back()
             ->with('success', "API token \"{$token->name}\" created. Copy it now — it will not be shown again.")
             ->with('new_api_token', $plain);
+    }
+
+    /** Turns a token's write access on or off. */
+    public function updateToken(Request $request, ApiToken $token)
+    {
+        $canWrite = (bool) $request->validate(['can_write' => ['required', 'boolean']])['can_write'];
+        if ($token->can_write === $canWrite) {
+            return back()->with('success', "No change: \"{$token->name}\" is already ".($canWrite ? 'read & write.' : 'read only.'));
+        }
+
+        $token->update(['can_write' => $canWrite]);
+        ActivityLog::record('webhooks', 'api_token.updated',
+            ($canWrite ? 'Turned on write access for' : 'Turned off write access for')." the API token \"{$token->name}\"",
+            ['can_write' => ['from' => ! $canWrite, 'to' => $canWrite]], "api_token:{$token->id}");
+
+        return back()->with('success', $canWrite
+            ? "\"{$token->name}\" can now change data through the API."
+            : "\"{$token->name}\" is now read only.");
     }
 
     public function destroyToken(ApiToken $token)

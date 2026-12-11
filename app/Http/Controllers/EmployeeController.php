@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\ActivityLog;
-use App\Services\WebhookDispatcher;
+use App\Services\EmployeeManager;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 class EmployeeController extends Controller
 {
@@ -65,7 +65,7 @@ class EmployeeController extends Controller
     }
 
     /** Adds an employee, or renames one. The name is kept even when the terminal reports another. */
-    public function save(Request $request, WebhookDispatcher $webhooks)
+    public function save(Request $request, EmployeeManager $employees)
     {
         $data = $request->validateWithBag('employee', [
             'user_id' => ['required', 'string', 'max:24', 'regex:/^[0-9A-Za-z_-]+$/'],
@@ -75,106 +75,36 @@ class EmployeeController extends Controller
             'user_id.regex' => 'The user ID can only contain letters, numbers, "-" and "_", as on the terminal.',
         ], ['user_id' => 'user ID']);
 
-        $userId = trim($data['user_id']);
-        $name = trim(preg_replace('/\s+/', ' ', mb_scrub($data['name'], 'UTF-8')));
-        $prev = DB::table('employees')->where('user_id', $userId)->first();
         $adding = ($data['original_user_id'] ?? '') === '';
-
-        $wasDeleted = $prev && $prev->deleted_at !== null;
-        if ($adding && $prev && ! $wasDeleted && ($prev->on_device || $prev->name_locked)) {
-            return back()->withErrors(['user_id' => "User ID {$userId} already exists. Use Edit on that row to rename it."], 'employee')->withInput();
-        }
-        if (! $adding && $data['original_user_id'] !== $userId) {
+        if (! $adding && $data['original_user_id'] !== trim($data['user_id'])) {
             return back()->withErrors(['user_id' => 'The user ID of an existing employee can’t be changed.'], 'employee')->withInput();
         }
 
-        DB::transaction(function () use ($userId, $name, $prev) {
-            if ($prev) {
-                DB::table('employees')->where('user_id', $userId)
-                    ->update(['name' => $name, 'name_locked' => true, 'deleted_at' => null, 'updated_at' => now()->format('Y-m-d H:i:s')]);
-            } else {
-                DB::table('employees')->insert(['user_id' => $userId, 'name' => $name, 'name_locked' => true, 'role' => 0,
-                    'card' => '', 'group_name' => '', 'on_device' => false, 'updated_at' => now()->format('Y-m-d H:i:s')]);
-            }
-            // Reports and exports read the name saved with each punch
-            DB::table('attendance_logs')->where('user_id', $userId)->update(['employee_name' => $name]);
-        });
-
-        $oldName = trim((string) ($prev->name ?? ''));
-        if ($prev && $oldName === $name && ! $wasDeleted) {
-            return back()->with('success', "No change: {$name} (#{$userId}) already has that name.");
+        try {
+            $result = $employees->save($data['user_id'], $data['name'], $adding);
+        } catch (ValidationException $e) {
+            throw $e->errorBag('employee');
         }
 
-        if ($adding) {
-            [$action, $text] = ['employee.added', "Added employee {$name} (#{$userId})"];
-        } elseif ($oldName === '') {
-            [$action, $text] = ['employee.renamed', "Named employee #{$userId}: {$name}"];
-        } else {
-            [$action, $text] = ['employee.renamed', "Renamed employee #{$userId} from {$oldName} to {$name}"];
-        }
-        ActivityLog::record('employees', $action, $text,
-            ['user_id' => $userId] + ActivityLog::changes(['name' => $oldName], ['name' => $name]), subject: "employee:{$userId}");
-
-        $webhooks->dispatchAfterResponse('employee.updated', [[
-            'user_id' => $userId,
-            'employee_name' => $name,
-            'role' => (int) ($prev->role ?? 0),
-            'card' => (string) ($prev->card ?? ''),
-            'group_name' => (string) ($prev->group_name ?? ''),
-            'device_serial' => null,
-        ]]);
-
-        return back()->with('success', $adding ? "Added {$name} (#{$userId})." : "Saved: #{$userId} is now {$name}.");
+        return back()->with('success', $result['message']);
     }
 
     /**
      * Removes an employee from this website (not from the terminal). Their punches are kept
      * unless the admin ticks the box; deleted punches can't come back with a terminal re-send.
      */
-    public function destroy(Request $request)
+    public function destroy(Request $request, EmployeeManager $employees)
     {
         $data = $request->validate([
             'user_id' => ['required', 'string', 'max:24'],
             'delete_punches' => ['nullable', 'boolean'],
         ]);
-        $userId = $data['user_id'];
-        $deletePunches = (bool) ($data['delete_punches'] ?? false);
 
-        $prev = DB::table('employees')->where('user_id', $userId)->first();
-        $punchCount = DB::table('attendance_logs')->where('user_id', $userId)->count();
-        if ((! $prev && $punchCount === 0) || ($prev && $prev->deleted_at !== null)) {
-            return back()->with('error', "There is no employee #{$userId} to delete.");
+        $result = $employees->delete($data['user_id'], (bool) ($data['delete_punches'] ?? false));
+        if ($result === null) {
+            return back()->with('error', "There is no employee #{$data['user_id']} to delete.");
         }
-        $name = trim((string) ($prev->name ?? '')) ?: (string) DB::table('attendance_logs')->where('user_id', $userId)->whereNotNull('employee_name')->value('employee_name');
-        $label = $name !== '' ? "{$name} (#{$userId})" : "#{$userId}";
 
-        DB::transaction(function () use ($userId, $prev, $deletePunches) {
-            $now = now()->format('Y-m-d H:i:s');
-            if ($prev) {
-                DB::table('employees')->where('user_id', $userId)->update(['deleted_at' => $now, 'updated_at' => $now]);
-            } else {
-                DB::table('employees')->insert(['user_id' => $userId, 'role' => 0, 'card' => '', 'group_name' => '',
-                    'on_device' => false, 'deleted_at' => $now, 'updated_at' => $now]);
-            }
-            if ($deletePunches) {
-                // Remember them so a re-send from the terminal doesn't bring them back
-                DB::table('attendance_logs')->where('user_id', $userId)->orderBy('id')
-                    ->chunkById(1000, function ($rows) use ($now) {
-                        DB::table('suppressed_punches')->insertOrIgnore($rows->map(fn ($r) => [
-                            'user_id' => $r->user_id, 'punch_time' => $r->punch_time, 'created_at' => $now,
-                        ])->all());
-                    });
-                DB::table('attendance_logs')->where('user_id', $userId)->delete();
-            }
-        });
-
-        ActivityLog::record('employees', 'employee.deleted',
-            "Deleted employee {$label}".($deletePunches ? " and their {$punchCount} punches" : ($punchCount ? "; their {$punchCount} punches were kept" : '')),
-            ['user_id' => $userId, 'name' => $name, 'on_terminal' => (bool) ($prev->on_device ?? false),
-                'punches' => $punchCount, 'punches_deleted' => $deletePunches],
-            subject: "employee:{$userId}");
-
-        return back()->with('success', "Deleted {$label}"
-            .($deletePunches ? " and {$punchCount} punches." : ($punchCount ? ". Their {$punchCount} punches are kept." : '.')));
+        return back()->with('success', $result['message']);
     }
 }
