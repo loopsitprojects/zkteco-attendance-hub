@@ -51,13 +51,13 @@
             if (data.length && (!liveNewest || data[0].captured_at > liveNewest)) liveNewest = data[0].captured_at;
             const shown = liveClearedAt ? data.filter(p => p.captured_at > liveClearedAt) : data;
             if (shown.length === 0) {
-                tbody.innerHTML = `<tr><td colspan="6" class="empty">${liveClearedAt
+                tbody.innerHTML = `<tr><td colspan="6" class="empty"><span class="empty-msg">${liveClearedAt
                     ? 'View cleared. New scans will appear here.'
                     : feed.listener_active
                         ? 'Waiting for finger scans…'
                         : feed.mode === 'push'
                             ? 'The terminal has not checked in. Check its Cloud Server setting and internet connection.'
-                            : 'No live punches saved yet. Start the listener (php artisan zk:listen) to capture them.'}</td></tr>`;
+                            : 'No live punches saved yet. Start the listener (php artisan zk:listen) to capture them.'}</span></td></tr>`;
                 return;
             }
             tbody.innerHTML = shown.map((item, i) => `

@@ -76,7 +76,9 @@ const DeviceStatus = {
     tick() {
         const el = document.getElementById('deviceClock');
         if (!el || !this.checked) return;
-        if (this.clockBase === null) { el.textContent = this.mode === 'push' ? 'Shown on the terminal' : 'Not connected'; return; }
+        // In push mode the server can't read the terminal's clock, so there is nothing to show
+        el.closest('.device-clock').hidden = this.clockBase === null && this.mode === 'push';
+        if (this.clockBase === null) { el.textContent = 'Not connected'; return; }
         const d = new Date(this.clockBase + (Date.now() - this.readAt));
         const p = n => String(n).padStart(2, '0');
         el.textContent = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;

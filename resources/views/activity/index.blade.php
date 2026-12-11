@@ -114,7 +114,7 @@
                         <td><code class="text-muted">{{ $entry->ip ?? '—' }}</code></td>
                     </tr>
                 @empty
-                    <tr><td colspan="5" class="empty">No activity matches these filters.</td></tr>
+                    <tr><td colspan="5" class="empty"><span class="empty-msg">No activity matches these filters.</span></td></tr>
                 @endforelse
             </tbody>
         </table>

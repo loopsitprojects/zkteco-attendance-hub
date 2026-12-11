@@ -135,7 +135,7 @@
         const cols = canEditEmployees ? 8 : 7;
         document.getElementById('empCountInfo').textContent = `Showing ${filteredEmployees.length} of ${rawEmployees.length}`;
         if (filteredEmployees.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="${cols}" class="empty">${rawEmployees.length ? 'No employees match the search.' : 'No employees saved yet. Run a sync from the terminal.'}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="${cols}" class="empty"><span class="empty-msg">${rawEmployees.length ? 'No employees match the search.' : 'No employees saved yet. Run a sync from the terminal.'}</span></td></tr>`;
             return;
         }
         tbody.innerHTML = filteredEmployees.map((u, i) => `

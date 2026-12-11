@@ -102,7 +102,7 @@
             filteredAttendance = [...rawAttendance];
             renderAttendance();
         } catch (err) {
-            document.getElementById('attBody').innerHTML = `<tr><td colspan="${attCols}" class="empty">Could not load attendance: ${escapeHtml(err.message)}</td></tr>`;
+            document.getElementById('attBody').innerHTML = `<tr><td colspan="${attCols}" class="empty"><span class="empty-msg">Could not load attendance: ${escapeHtml(err.message)}</span></td></tr>`;
         }
     });
 
@@ -222,7 +222,7 @@
 
         const total = filteredAttendance.length;
         if (total === 0) {
-            tbody.innerHTML = '<tr><td colspan="${attCols}" class="empty">No attendance records match these filters.</td></tr>';
+            tbody.innerHTML = `<tr><td colspan="${attCols}" class="empty"><span class="empty-msg">No attendance records match these filters.</span></td></tr>`;
             document.getElementById('attCountInfo').textContent = 'Showing 0 records';
             document.getElementById('attPagination').innerHTML = '';
             return;
