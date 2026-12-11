@@ -114,7 +114,7 @@ class AttendanceStore
             "device_uid = VALUES(device_uid),
              name = IF(employees.name_locked, employees.name, COALESCE(NULLIF(VALUES(name), ''), employees.name)),
              role = VALUES(role), card = VALUES(card), group_name = VALUES(group_name),
-             on_device = 1, updated_at = VALUES(updated_at)");
+             on_device = 1, deleted_at = NULL, updated_at = VALUES(updated_at)");
 
         return $changed;
     }
@@ -450,7 +450,7 @@ class AttendanceStore
             [[$userId, $cleanName, $role, (string) $card, (string) $group, 1, now()->format('Y-m-d H:i:s')]],
             "name = IF(employees.name_locked, employees.name, COALESCE(NULLIF(VALUES(name), ''), employees.name)),
              role = VALUES(role), card = VALUES(card), group_name = VALUES(group_name),
-             on_device = 1, updated_at = VALUES(updated_at)");
+             on_device = 1, deleted_at = NULL, updated_at = VALUES(updated_at)");
         DB::table('attendance_logs')->where('user_id', $userId)->whereNull('employee_name')
             ->update(['employee_name' => DB::raw('(SELECT name FROM employees WHERE employees.user_id = attendance_logs.user_id)')]);
 

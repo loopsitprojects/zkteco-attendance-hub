@@ -25,7 +25,8 @@ class MonthlyReportBuilder
     public function employeeOptions(): array
     {
         $options = [];
-        foreach (DB::table('employees')->where('on_device', true)->get(['user_id', 'name']) as $row) {
+        $deleted = DB::table('employees')->whereNotNull('deleted_at')->pluck('user_id')->flip();
+        foreach (DB::table('employees')->where('on_device', true)->whereNull('deleted_at')->get(['user_id', 'name']) as $row) {
             $options[(string) $row->user_id] = $row->name ?: 'No name on device';
         }
 
@@ -36,6 +37,9 @@ class MonthlyReportBuilder
             ->get();
 
         foreach ($withPunches as $row) {
+            if (isset($deleted[(string) $row->user_id])) {
+                continue;
+            }
             $options[(string) $row->user_id] ??= $row->name ?: 'No name on device';
         }
 

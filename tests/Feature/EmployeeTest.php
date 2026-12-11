@@ -83,4 +83,54 @@ class EmployeeTest extends TestCase
         $this->actingAs($viewer)->post('/employees', ['user_id' => '234', 'name' => 'X'])->assertForbidden();
         $this->assertDatabaseMissing('employees', ['user_id' => '234']);
     }
+
+    public function test_deleting_keeps_punches_by_default_and_hides_the_person(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin)->delete('/employees', ['user_id' => '234'])->assertSessionHas('success');
+
+        $this->assertNotNull(DB::table('employees')->where('user_id', '234')->value('deleted_at'));
+        $this->assertSame(2, DB::table('attendance_logs')->where('user_id', '234')->count());
+        $this->assertArrayNotHasKey('234', app(MonthlyReportBuilder::class)->employeeOptions());
+        $this->actingAs($admin)->get('/employees')->assertDontSee('"user_id":"234"', false);
+        $this->assertDatabaseHas('activity_logs', ['action' => 'employee.deleted']);
+
+        // Adding them again brings them back with their punches
+        $this->actingAs($admin)->post('/employees', ['user_id' => '234', 'name' => 'Back Again'])->assertSessionHas('success');
+        $this->assertNull(DB::table('employees')->where('user_id', '234')->value('deleted_at'));
+        $this->assertSame('Back Again', app(MonthlyReportBuilder::class)->employeeOptions()['234']);
+    }
+
+    public function test_deleting_with_punches_removes_them_for_good(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+
+        $this->actingAs($admin)->delete('/employees', ['user_id' => '234', 'delete_punches' => '1'])->assertSessionHas('success');
+        $this->assertSame(0, DB::table('attendance_logs')->where('user_id', '234')->count());
+
+        // A re-send from the terminal doesn't bring the deleted punches back
+        app(AttendanceStore::class)->savePushedPunches([['234', '2026-11-02 09:10:00', 0, 1]]);
+        $this->assertSame(0, DB::table('attendance_logs')->where('user_id', '234')->count());
+        $this->assertSame(1, DB::table('attendance_logs')->where('user_id', '205')->count(), 'others untouched');
+    }
+
+    public function test_someone_still_on_the_terminal_returns_when_it_reports_them(): void
+    {
+        $admin = User::factory()->create(['role' => 'admin']);
+        $this->actingAs($admin)->delete('/employees', ['user_id' => '205']);
+        $this->assertNotNull(DB::table('employees')->where('user_id', '205')->value('deleted_at'));
+
+        app(AttendanceStore::class)->saveEmployee('205', 'Sahanh', 0, '0', '');
+
+        $this->assertNull(DB::table('employees')->where('user_id', '205')->value('deleted_at'));
+    }
+
+    public function test_viewers_cannot_delete(): void
+    {
+        $viewer = User::factory()->create(['role' => 'viewer']);
+
+        $this->actingAs($viewer)->delete('/employees', ['user_id' => '205'])->assertForbidden();
+        $this->assertNull(DB::table('employees')->where('user_id', '205')->value('deleted_at'));
+    }
 }

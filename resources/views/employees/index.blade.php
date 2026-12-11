@@ -51,7 +51,7 @@
                     <th>Department</th>
                     <th>Card</th>
                     <th>Punches</th>
-                    @if ($canEdit)<th><span class="sr-only">Edit</span></th>@endif
+                    @if ($canEdit)<th><span class="sr-only">Actions</span></th>@endif
                 </tr>
             </thead>
             <tbody id="empBody"></tbody>
@@ -89,6 +89,32 @@
             <span class="spacer"></span>
             <button type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()">Cancel</button>
             <button type="submit" class="btn btn-primary" data-busy-text="Saving…">Save</button>
+        </div>
+    </form>
+</dialog>
+
+<dialog id="deleteEmployeeDialog" class="modal modal-sm" aria-labelledby="deleteEmployeeTitle" onclick="if (event.target === this) this.close()">
+    <form method="POST" action="{{ route('employees.destroy') }}">
+        @csrf
+        @method('DELETE')
+        <input type="hidden" name="user_id" id="delEmpId">
+        <div class="modal-body">
+            <h2 id="deleteEmployeeTitle" class="modal-title">Delete employee?</h2>
+            <p style="margin: 8px 0 0;" id="delEmpText"></p>
+            <div class="alert alert-info" id="delEmpOnTerminal" style="margin: 14px 0 0;" hidden>
+                This person is still enrolled on the F22. Delete them on the F22 too
+                (<strong>Menu → User Mgt.</strong>), or they come back here the next time the F22 reports them.
+            </div>
+            <label class="checkbox" id="delEmpPunchesRow" style="margin-top: 14px;">
+                <input type="checkbox" name="delete_punches" value="1" id="delEmpPunches" onchange="updateDeleteEmployee()">
+                <span>Also delete their <strong id="delEmpCount"></strong> punches</span>
+            </label>
+            <p class="help" id="delEmpHelp" style="margin: 6px 0 0;"></p>
+        </div>
+        <div class="modal-foot">
+            <span class="spacer"></span>
+            <button type="button" class="btn btn-secondary" onclick="this.closest('dialog').close()" autofocus>Cancel</button>
+            <button type="submit" class="btn btn-danger-solid" id="delEmpSubmit" data-busy-text="Deleting…">Delete</button>
         </div>
     </form>
 </dialog>
@@ -147,7 +173,10 @@
                 <td>${u.group ? `<span class="badge badge-neutral">Dept ${escapeHtml(u.group)}</span>` : '<span class="text-muted">—</span>'}</td>
                 <td>${u.card && u.card !== '0' ? `<code>${escapeHtml(u.card)}</code>` : '<span class="text-muted">None</span>'}</td>
                 <td>${u.punches ? `${u.punches.toLocaleString()} <span class="text-muted" style="font-size: 12px;">· last ${escapeHtml(u.last_punch)}</span>` : '<span class="text-muted">—</span>'}</td>
-                ${canEditEmployees ? `<td style="text-align: right;"><button type="button" class="btn btn-ghost btn-sm" onclick="openEmployee(filteredEmployees[${i}])">Edit</button></td>` : ''}
+                ${canEditEmployees ? `<td class="row-actions">
+                    <button type="button" class="btn btn-ghost btn-sm" onclick="openEmployee(filteredEmployees[${i}])">Edit</button>
+                    <button type="button" class="btn btn-danger btn-sm" onclick="openDeleteEmployee(filteredEmployees[${i}])" aria-label="Delete ${escapeHtml(u.has_name ? u.name : '#' + u.user_id)}">Delete</button>
+                </td>` : ''}
             </tr>`).join('');
     }
 
@@ -166,6 +195,32 @@
         dialog.querySelector('.alert-danger')?.remove();
         dialog.showModal();
         (u ? document.getElementById('empName') : id).focus();
+    }
+
+    let deletingEmployee = null;
+
+    function openDeleteEmployee(u) {
+        deletingEmployee = u;
+        const label = u.has_name ? `${u.name} (#${u.user_id})` : `#${u.user_id}`;
+        document.getElementById('delEmpId').value = u.user_id;
+        document.getElementById('delEmpText').textContent = `${label} will be removed from the Employees list, the Monthly Report and the employee pickers on this website.`;
+        document.getElementById('delEmpOnTerminal').hidden = !u.on_device;
+        document.getElementById('delEmpPunchesRow').hidden = !u.punches;
+        document.getElementById('delEmpCount').textContent = (u.punches || 0).toLocaleString();
+        document.getElementById('delEmpPunches').checked = false;
+        updateDeleteEmployee();
+        document.getElementById('deleteEmployeeDialog').showModal();
+    }
+
+    function updateDeleteEmployee() {
+        const u = deletingEmployee;
+        const all = document.getElementById('delEmpPunches').checked;
+        document.getElementById('delEmpHelp').textContent = !u.punches
+            ? 'They have no punches saved.'
+            : all
+                ? 'Their punches are deleted for good. This can’t be undone, and a re-send from the F22 won’t bring them back.'
+                : 'Their punches stay saved and still show on the Attendance page. Add the employee again to bring them back.';
+        document.getElementById('delEmpSubmit').textContent = all ? `Delete employee and ${u.punches.toLocaleString()} punches` : 'Delete employee';
     }
 
     @if ($canEdit && $reopenEmployee)

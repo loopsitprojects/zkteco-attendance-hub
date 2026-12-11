@@ -22,13 +22,13 @@ class EmployeeController extends Controller
         foreach ($punches as $userId => $p) {
             if (! $rows->has($userId)) {
                 $rows->put($userId, (object) ['user_id' => $userId, 'device_uid' => null, 'name' => null, 'name_locked' => false,
-                    'role' => 0, 'group_name' => '', 'card' => '', 'on_device' => false]);
+                    'role' => 0, 'group_name' => '', 'card' => '', 'on_device' => false, 'deleted_at' => null]);
             }
         }
 
         $employees = $rows
             // Off the terminal and never punched: nothing to show
-            ->filter(fn ($row) => $row->on_device || $punches->has($row->user_id) || $row->name_locked)
+            ->filter(fn ($row) => $row->deleted_at === null && ($row->on_device || $punches->has($row->user_id) || $row->name_locked))
             ->map(function ($row) use ($punches) {
                 $role = (int) $row->role;
                 $name = trim((string) $row->name);
@@ -80,7 +80,8 @@ class EmployeeController extends Controller
         $prev = DB::table('employees')->where('user_id', $userId)->first();
         $adding = ($data['original_user_id'] ?? '') === '';
 
-        if ($adding && $prev && ($prev->on_device || $prev->name_locked)) {
+        $wasDeleted = $prev && $prev->deleted_at !== null;
+        if ($adding && $prev && ! $wasDeleted && ($prev->on_device || $prev->name_locked)) {
             return back()->withErrors(['user_id' => "User ID {$userId} already exists. Use Edit on that row to rename it."], 'employee')->withInput();
         }
         if (! $adding && $data['original_user_id'] !== $userId) {
@@ -90,7 +91,7 @@ class EmployeeController extends Controller
         DB::transaction(function () use ($userId, $name, $prev) {
             if ($prev) {
                 DB::table('employees')->where('user_id', $userId)
-                    ->update(['name' => $name, 'name_locked' => true, 'updated_at' => now()->format('Y-m-d H:i:s')]);
+                    ->update(['name' => $name, 'name_locked' => true, 'deleted_at' => null, 'updated_at' => now()->format('Y-m-d H:i:s')]);
             } else {
                 DB::table('employees')->insert(['user_id' => $userId, 'name' => $name, 'name_locked' => true, 'role' => 0,
                     'card' => '', 'group_name' => '', 'on_device' => false, 'updated_at' => now()->format('Y-m-d H:i:s')]);
@@ -100,7 +101,7 @@ class EmployeeController extends Controller
         });
 
         $oldName = trim((string) ($prev->name ?? ''));
-        if ($prev && $oldName === $name) {
+        if ($prev && $oldName === $name && ! $wasDeleted) {
             return back()->with('success', "No change: {$name} (#{$userId}) already has that name.");
         }
 
@@ -124,5 +125,56 @@ class EmployeeController extends Controller
         ]]);
 
         return back()->with('success', $adding ? "Added {$name} (#{$userId})." : "Saved: #{$userId} is now {$name}.");
+    }
+
+    /**
+     * Removes an employee from this website (not from the terminal). Their punches are kept
+     * unless the admin ticks the box; deleted punches can't come back with a terminal re-send.
+     */
+    public function destroy(Request $request)
+    {
+        $data = $request->validate([
+            'user_id' => ['required', 'string', 'max:24'],
+            'delete_punches' => ['nullable', 'boolean'],
+        ]);
+        $userId = $data['user_id'];
+        $deletePunches = (bool) ($data['delete_punches'] ?? false);
+
+        $prev = DB::table('employees')->where('user_id', $userId)->first();
+        $punchCount = DB::table('attendance_logs')->where('user_id', $userId)->count();
+        if ((! $prev && $punchCount === 0) || ($prev && $prev->deleted_at !== null)) {
+            return back()->with('error', "There is no employee #{$userId} to delete.");
+        }
+        $name = trim((string) ($prev->name ?? '')) ?: (string) DB::table('attendance_logs')->where('user_id', $userId)->whereNotNull('employee_name')->value('employee_name');
+        $label = $name !== '' ? "{$name} (#{$userId})" : "#{$userId}";
+
+        DB::transaction(function () use ($userId, $prev, $deletePunches) {
+            $now = now()->format('Y-m-d H:i:s');
+            if ($prev) {
+                DB::table('employees')->where('user_id', $userId)->update(['deleted_at' => $now, 'updated_at' => $now]);
+            } else {
+                DB::table('employees')->insert(['user_id' => $userId, 'role' => 0, 'card' => '', 'group_name' => '',
+                    'on_device' => false, 'deleted_at' => $now, 'updated_at' => $now]);
+            }
+            if ($deletePunches) {
+                // Remember them so a re-send from the terminal doesn't bring them back
+                DB::table('attendance_logs')->where('user_id', $userId)->orderBy('id')
+                    ->chunkById(1000, function ($rows) use ($now) {
+                        DB::table('suppressed_punches')->insertOrIgnore($rows->map(fn ($r) => [
+                            'user_id' => $r->user_id, 'punch_time' => $r->punch_time, 'created_at' => $now,
+                        ])->all());
+                    });
+                DB::table('attendance_logs')->where('user_id', $userId)->delete();
+            }
+        });
+
+        ActivityLog::record('employees', 'employee.deleted',
+            "Deleted employee {$label}".($deletePunches ? " and their {$punchCount} punches" : ($punchCount ? "; their {$punchCount} punches were kept" : '')),
+            ['user_id' => $userId, 'name' => $name, 'on_terminal' => (bool) ($prev->on_device ?? false),
+                'punches' => $punchCount, 'punches_deleted' => $deletePunches],
+            subject: "employee:{$userId}");
+
+        return back()->with('success', "Deleted {$label}"
+            .($deletePunches ? " and {$punchCount} punches." : ($punchCount ? ". Their {$punchCount} punches are kept." : '.')));
     }
 }

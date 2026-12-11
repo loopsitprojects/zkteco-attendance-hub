@@ -438,3 +438,10 @@ td.empty .fp-loader, .loading-box .fp-loader { justify-content: center; }
     .page-loader::before { animation-duration: 2.4s; }
 }
 .input[readonly] { background: var(--surface-2); color: var(--text-muted); cursor: default; }
+
+/* Solid red for the final "Delete" in a confirmation */
+.btn-danger-solid { background: var(--danger); color: #fff; }
+.btn-danger-solid:hover:not(:disabled) { background: #a82222; }
+td.row-actions { text-align: right; white-space: nowrap; }
+td.row-actions .btn + .btn { margin-left: 6px; }
+.checkbox[hidden] { display: none; }

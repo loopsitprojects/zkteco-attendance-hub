@@ -44,6 +44,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/device/voice', [DeviceController::class, 'testVoice'])->name('device.voice');
         Route::post('/device/restart', [DeviceController::class, 'restart'])->name('device.restart');
         Route::post('/employees', [EmployeeController::class, 'save'])->name('employees.save');
+        Route::delete('/employees', [EmployeeController::class, 'destroy'])->name('employees.destroy');
         Route::post('/reports/push', [ReportController::class, 'push'])->name('reports.push');
 
         Route::get('/attendance/day', [AttendanceEditController::class, 'show'])->name('attendance.day');
