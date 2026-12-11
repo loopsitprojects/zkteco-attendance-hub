@@ -145,7 +145,7 @@ class AttendanceStore
 
         $byUserDate = [];
         foreach ($logs as $l) {
-            $byUserDate[(string) $l[1]][substr($l[3], 0, 10)][] = $l;
+            $byUserDate[(string) $l[1]][WorkDay::dateOf((string) $l[3])][] = $l;
         }
 
         $now = now()->format('Y-m-d H:i:s');
@@ -203,7 +203,7 @@ class AttendanceStore
         }
         $hasPunched = DB::table('attendance_logs')
             ->where('user_id', $userId)
-            ->whereDate('punch_time', substr($time, 0, 10))
+            ->where('punch_time', '>=', WorkDay::bounds(WorkDay::dateOf($time))[0])
             ->where('punch_time', '<', $time)
             ->exists();
 
@@ -254,7 +254,7 @@ class AttendanceStore
         $newTimesByUser = [];
         foreach ($punches as [$userId, $time, $state, $verify]) {
             $rows[] = [$userId, $names[$userId] ?? null, 'CHECK IN', self::PUSH_VERIFY_LABELS[$verify] ?? 'Unknown', $verify, $state, $time, 'push', $now];
-            $days[$userId][substr($time, 0, 10)] = true;
+            $days[$userId][WorkDay::dateOf($time)] = true;
             if (! isset($existing[$userId.'|'.$time])) {
                 $newTimesByUser[$userId][$time] = true;
             }
@@ -348,7 +348,7 @@ class AttendanceStore
     {
         return DB::table('attendance_logs')
             ->where('user_id', $userId)
-            ->whereBetween('punch_time', ["{$date} 00:00:00", "{$date} 23:59:59"])
+            ->whereBetween('punch_time', WorkDay::bounds($date))
             ->orderBy('punch_time')
             ->get(['id', 'punch_time', 'source', 'verify_type'])
             ->map(fn ($r) => [
@@ -375,10 +375,14 @@ class AttendanceStore
             $before = array_map(fn ($p) => substr($p['time'], 11, 5), $current);
             $now = now()->format('Y-m-d H:i:s');
 
-            // A punch already in a wanted minute stays exactly as recorded (seconds included)
-            $missing = array_flip($times);
+            // A punch already in a wanted minute stays exactly as recorded (seconds included).
+            // Times before "Day starts at" belong to the next calendar date.
+            $missing = [];
+            foreach ($times as $t) {
+                $missing[substr(WorkDay::timestamp($date, $t), 0, 16)] = true;
+            }
             foreach ($current as $p) {
-                $minute = substr($p['time'], 11, 5);
+                $minute = substr($p['time'], 0, 16);
                 if (isset($missing[$minute])) {
                     unset($missing[$minute]);
 
@@ -392,7 +396,7 @@ class AttendanceStore
 
             $name = $this->employeeNames()[$userId] ?? null;
             foreach (array_keys($missing) as $minute) {
-                $time = "{$date} {$minute}:00";
+                $time = "{$minute}:00";
                 DB::table('suppressed_punches')->where('user_id', $userId)->where('punch_time', $time)->delete();
                 DB::table('attendance_logs')->insert([
                     'user_id' => $userId,
@@ -423,7 +427,7 @@ class AttendanceStore
             foreach (array_keys($dates) as $date) {
                 $ids = DB::table('attendance_logs')
                     ->where('user_id', (string) $userId)
-                    ->whereBetween('punch_time', ["{$date} 00:00:00", "{$date} 23:59:59"])
+                    ->whereBetween('punch_time', WorkDay::bounds($date))
                     ->orderBy('punch_time')->pluck('id');
                 if ($ids->isEmpty()) {
                     continue;

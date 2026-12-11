@@ -56,6 +56,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/settings', [SettingsController::class, 'edit'])->name('settings');
         Route::put('/settings', [SettingsController::class, 'update'])->name('settings.update');
         Route::post('/settings/test', [SettingsController::class, 'test'])->name('settings.test');
+        Route::post('/settings/day-start', [SettingsController::class, 'dayStart'])->name('settings.day-start');
 
         Route::get('/webhooks', [WebhookController::class, 'index'])->name('webhooks');
         Route::post('/webhooks', [WebhookController::class, 'store'])->name('webhooks.store');

@@ -98,6 +98,9 @@
 
         <button type="button" class="btn btn-ghost" onclick="window.print()">Print</button>
     </form>
+    @if (\App\Services\WorkDay::start() !== \App\Services\WorkDay::DEFAULT)
+        <p class="help" style="margin: -6px 0 14px;">Each day runs from {{ \App\Services\WorkDay::start() }} to {{ \App\Services\WorkDay::start() }} the next morning, so punches after midnight stay with the shift they belong to.@if (auth()->user()?->isAdmin()) <a href="{{ route('settings') }}#working-day">Change</a>@endif</p>
+    @endif
 
     @if (auth()->user()->isAdmin() && $reportWebhookCount > 0)
         <form method="POST" action="{{ route('reports.push') }}" id="reportPushForm" style="display: none;">

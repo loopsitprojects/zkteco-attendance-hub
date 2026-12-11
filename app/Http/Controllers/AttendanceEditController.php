@@ -6,6 +6,7 @@ use App\Services\ActivityLog;
 use App\Services\AttendanceStore;
 use App\Services\MonthlyReportBuilder;
 use App\Services\WebhookDispatcher;
+use App\Services\WorkDay;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
 
@@ -121,7 +122,8 @@ class AttendanceEditController extends Controller
             if ($gap !== null) {
                 throw ValidationException::withMessages([$key => "Fill in {$gap} before {$label}."]);
             }
-            if ($times && $value <= end($times)) {
+            // After midnight counts as later when the working day starts after 00:00
+            if ($times && WorkDay::sortKey($value) <= WorkDay::sortKey(end($times))) {
                 throw ValidationException::withMessages([$key => "{$label} must be later than ".end($times).'.']);
             }
             $times[] = $value;

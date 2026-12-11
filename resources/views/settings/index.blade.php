@@ -104,6 +104,23 @@
             </ul>
         </div>
     </div>
+
+    <div class="card" id="working-day">
+        <div class="card-header"><div><h2>Working day</h2><p>Keeps shifts that run past midnight on one report row.</p></div></div>
+        <div class="card-body">
+            <form method="POST" action="{{ route('settings.day-start') }}">
+                @csrf
+                <div class="field">
+                    <label for="cfg_day_starts_at">Day starts at</label>
+                    <input class="input" type="time" name="day_starts_at" id="cfg_day_starts_at" value="{{ old('day_starts_at', $dayStartsAt) }}" max="{{ \App\Services\WorkDay::LATEST }}" required style="max-width: 160px;">
+                    @error('day_starts_at', 'workday')<span class="help" style="color: var(--danger);">{{ $message }}</span>@enderror
+                    <span class="help">Punches before this time count towards the previous day. With 04:00, a 20:00–02:00 shift shows on one row with In 20:00 and Out 02:00. Use 00:00 for normal calendar days.</span>
+                </div>
+                <p class="help" style="margin: 0 0 14px;">Pick a time when nobody punches, between the last night-shift Out and the first morning In. It changes the Monthly Report, the Edit In / Out dialog, API summaries and webhooks, for past months too. Saved punches are not changed.</p>
+                <button type="submit" class="btn btn-primary">Save working day</button>
+            </form>
+        </div>
+    </div>
 </div>
 @endsection
 

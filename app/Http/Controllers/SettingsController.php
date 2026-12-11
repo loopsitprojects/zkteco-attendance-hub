@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Services\ActivityLog;
 use App\Services\AttendanceStore;
 use App\Services\Terminal;
+use App\Services\WorkDay;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Validation\Rule;
@@ -24,7 +25,34 @@ class SettingsController extends Controller
             'settings' => $settings,
             'pushLastSeen' => isset($state['push_last_seen']) ? date('Y-m-d H:i:s', (int) $state['push_last_seen']) : null,
             'pushIp' => $state['push_ip'] ?? null,
+            'dayStartsAt' => WorkDay::start(),
         ]);
+    }
+
+    /** When a working day begins, so night shifts stay on one report row. */
+    public function dayStart(Request $request)
+    {
+        $data = $request->validateWithBag('workday', [
+            'day_starts_at' => ['required', 'date_format:H:i', 'before_or_equal:'.WorkDay::LATEST],
+        ], [
+            'day_starts_at.before_or_equal' => 'Choose a time between 00:00 and '.WorkDay::LATEST.'.',
+        ]);
+
+        $before = WorkDay::start();
+        $after = $data['day_starts_at'];
+        if ($before === $after) {
+            return redirect()->to(route('settings').'#working-day')->with('success', "The working day already starts at {$after}.");
+        }
+
+        WorkDay::save($after);
+        ActivityLog::record('settings', 'settings.day_start', "Changed when the working day starts from {$before} to {$after}",
+            ['day_starts_at' => ['from' => $before, 'to' => $after]]);
+
+        $note = $after === WorkDay::DEFAULT
+            ? 'Days now run from midnight to midnight.'
+            : "Punches before {$after} now count towards the previous day.";
+
+        return redirect()->to(route('settings').'#working-day')->with('success', "Saved. {$note}");
     }
 
     public function update(Request $request, Terminal $terminal, AttendanceStore $store)

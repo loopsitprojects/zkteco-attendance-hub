@@ -231,8 +231,10 @@ class MonthlyReportBuilder
     }
 
     /**
+     * Punches grouped by working day (see WorkDay), as minutes from that day's midnight.
+     *
      * @param  list<string>  $userIds
-     * @return array<string, array<string, list<string>>> user_id => [Y-m-d => ['09:12', '17:11', ...]]
+     * @return array<string, array<string, list<int>>> user_id => [Y-m-d => [552, 1031, ...]]
      */
     private function loadPunches(Carbon $start, Carbon $end, array $userIds): array
     {
@@ -243,8 +245,8 @@ class MonthlyReportBuilder
         $query = DB::table('attendance_logs')
             ->select(['user_id', 'punch_time', 'source'])
             ->whereBetween('punch_time', [
-                $start->format('Y-m-d 00:00:00'),
-                $end->format('Y-m-d 23:59:59'),
+                WorkDay::bounds($start->format('Y-m-d'))[0],
+                WorkDay::bounds($end->format('Y-m-d'))[1],
             ])
             ->whereIn('user_id', $userIds)
             ->orderBy('punch_time');
@@ -253,9 +255,8 @@ class MonthlyReportBuilder
         $this->manualDays = [];
         foreach ($query->get() as $row) {
             $ts = (string) $row->punch_time;
-            $date = substr($ts, 0, 10);
-            $time = substr($ts, 11, 5);
-            $grouped[(string) $row->user_id][$date][] = $time;
+            $date = WorkDay::dateOf($ts);
+            $grouped[(string) $row->user_id][$date][] = WorkDay::minutes($date, $ts);
             if ($row->source === 'manual') {
                 $this->manualDays[(string) $row->user_id][$date] = true;
             }
@@ -279,10 +280,10 @@ class MonthlyReportBuilder
         $date = Carbon::createFromFormat('Y-m-d', $isoDate)->startOfDay();
         $punches = DB::table('attendance_logs')
             ->where('user_id', $userId)
-            ->whereBetween('punch_time', ["{$isoDate} 00:00:00", "{$isoDate} 23:59:59"])
+            ->whereBetween('punch_time', WorkDay::bounds($isoDate))
             ->orderBy('punch_time')
             ->pluck('punch_time')
-            ->map(fn ($ts) => substr((string) $ts, 11, 5))
+            ->map(fn ($ts) => WorkDay::minutes($isoDate, (string) $ts))
             ->all();
 
         $row = $this->buildDayRow(
@@ -359,6 +360,9 @@ class MonthlyReportBuilder
         ];
     }
 
+    /**
+     * @param  list<int>  $punches  Minutes from the day's midnight, oldest first (past 1440 = after midnight)
+     */
     private function buildDayRow(
         Carbon $date,
         array $punches,
@@ -377,26 +381,24 @@ class MonthlyReportBuilder
         $count = count($punches);
         $hasPunch = $count > 0;
         // A day that hasn't happened yet can't be missed: show "-", not absent
-        $isFuture = $date->copy()->startOfDay()->gt(today());
+        $isFuture = $date->copy()->startOfDay()->gt(WorkDay::today());
         $prAb = $hasPunch ? 'Pr' : ($isWeekend || $isFuture ? '-' : 'Ab');
 
-        $in = $punches[0] ?? '00:00';
-        $out = $punches[1] ?? '00:00';
-        $in2 = $punches[2] ?? '00:00';
-        $out2 = $count >= 4 ? $punches[$count - 1] : '00:00';
+        $clock = fn (?int $m) => $m === null ? '00:00' : $this->formatMinutes(((int) $m) % 1440);
+        $in = $clock($punches[0] ?? null);
+        $out = $clock($punches[1] ?? null);
+        $in2 = $clock($punches[2] ?? null);
+        $out2 = $clock($count >= 4 ? $punches[$count - 1] : null);
 
         $lateMins = 0;
         if (! $isWeekend && $hasPunch) {
-            if ($lateAfterMins !== null) {
-                $inMins = $this->toMinutes($in);
-                if ($inMins !== null && $inMins > $lateAfterMins) {
-                    $lateMins += ($inMins - $lateAfterMins);
-                }
+            if ($lateAfterMins !== null && $punches[0] > $lateAfterMins) {
+                $lateMins += ($punches[0] - $lateAfterMins);
             }
             if ($earlyOutMins !== null && $count >= 2) {
-                $lastOut = $count >= 4 ? $out2 : $out;
-                $outMins = $this->toMinutes($lastOut);
-                if ($outMins !== null && $outMins < $earlyOutMins) {
+                // Minutes past midnight count past 1440, so leaving at 02:00 is never "early"
+                $outMins = $count >= 4 ? $punches[$count - 1] : $punches[1];
+                if ($outMins < $earlyOutMins) {
                     $lateMins += ($earlyOutMins - $outMins);
                 }
             }

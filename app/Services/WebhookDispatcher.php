@@ -143,7 +143,7 @@ class WebhookDispatcher
         foreach ($records as $record) {
             $userId = (string) ($record['user_id'] ?? '');
             $punchTime = (string) ($record['punch_time'] ?? '');
-            $isoDate = strlen($punchTime) >= 10 ? substr($punchTime, 0, 10) : '';
+            $isoDate = preg_match('/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/', $punchTime) ? WorkDay::dateOf($punchTime) : '';
             if ($userId !== '' && preg_match('/^\d{4}-\d{2}-\d{2}$/', $isoDate)) {
                 $key = "{$userId}|{$isoDate}";
                 $cache[$key] ??= $this->reports->summarizeUserDay(
